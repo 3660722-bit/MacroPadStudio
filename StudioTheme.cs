@@ -37,6 +37,18 @@ static class StudioTheme {
  public static void Restyle(Button b){StyleButton(b);}
  static void StyleButton(Button button){bool primary=button.Tag as string=="primary";button.BackColor=primary&&button.Enabled?Accent:Input;button.ForeColor=primary&&button.Enabled?Color.Black:button.Enabled?Text:Secondary;button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderColor=primary&&button.Enabled?Accent:Border;button.FlatAppearance.BorderSize=0;button.FlatAppearance.MouseOverBackColor=primary?Color.FromArgb(94,231,69):Color.FromArgb(63,63,63);}
 }
+sealed class StudioToolTip:ToolTip {
+ bool disposed;
+ public StudioToolTip(){InitialDelay=400;UseAnimation=false;UseFading=false;}
+ public void Track(Control control){
+  control.MouseEnter+=delegate{if(!disposed)Active=true;};
+  control.MouseLeave+=delegate{if(!disposed)Active=false;};
+ }
+ protected override void Dispose(bool disposing){
+  if(disposing)disposed=true;
+  base.Dispose(disposing);
+ }
+}
 sealed class StudioTabs:TabControl {
  public StudioTabs(){Appearance=TabAppearance.FlatButtons;SizeMode=TabSizeMode.Fixed;ItemSize=new Size(1,1);}
  public override Rectangle DisplayRectangle {get{return new Rectangle(0,0,ClientSize.Width,ClientSize.Height);}}

@@ -7,7 +7,6 @@ using System.Windows.Forms;
 
 namespace MacroPadStudio {
 sealed partial class StudioForm {
- TableLayoutPanel assignmentInspector;
  Button assignmentPresets,applyAssignmentPreset;
  Control discardAssignment;
  Label assignmentPresetStatus;
@@ -39,7 +38,7 @@ sealed partial class StudioForm {
  }
 
  void BuildPresetActions(FlowLayoutPanel footer){
-  assignmentPresetActions=new FlowLayoutPanel{Height=156,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty,Visible=false};
+  assignmentPresetActions=new FlowLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.TopDown,WrapContents=false,Margin=Padding.Empty,Visible=false};
   AlignInspectorColumn(assignmentPresetActions);
   assignmentPresetStatus=TextLabel("",300,true);
   assignmentPresetActions.Controls.Add(assignmentPresetStatus);
@@ -126,7 +125,6 @@ sealed partial class StudioForm {
   assignmentPresets.Enabled=topology!=null&&editor.Snapshot!=null;
   bool staged=drafts!=null&&drafts.AssignmentPresetName!=null;
   assignmentPresetActions.Visible=staged;
-  assignmentInspector.RowStyles[1].Height=LogicalToDeviceUnits(staged?202:170);
   if(preview!=null)preview.Visible=!staged;
   if(apply!=null)apply.Visible=!staged;
   if(discardAssignment!=null)discardAssignment.Visible=!staged;

@@ -10,6 +10,13 @@ sealed partial class StudioForm {
  readonly object[] NativeSpeeds={L10n.T("Очень медленно"),L10n.T("Медленно"),L10n.T("Средне"),L10n.T("Быстро"),L10n.T("Очень быстро")};
  LightingSpeedSlider softwareSpeed;
  Label lightReadSummary,lightDraftSummary,lightingSaveSummary,presetName;ComboBox brightnessLevels,speedLevels;Button saveLighting,undoLighting,rgbPicker;int rgbPhysical=-1;
+ void FitPresetAndSchematicWidth(){
+  int room=Math.Min(quickPresets.ClientSize.Width,device.MaximumChassisWidth);
+  if(room<=0)return;
+  int width=QuickPresetStrip.BlockWidth(room);
+  quickPresets.WidthLimit=width;
+  device.WidthLimit=width;
+ }
  void BuildLights(){
   var page=Page(L10n.T("Подсветка"));var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,340));page.Controls.Add(layout);
   var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Margin=new Padding(0,0,16,0)};left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.RowStyles.Add(new RowStyle(SizeType.Absolute,78));left.RowStyles.Add(new RowStyle(SizeType.Percent,100));left.RowStyles.Add(new RowStyle(SizeType.Absolute,38));layout.Controls.Add(left,0,0);
@@ -19,6 +26,9 @@ sealed partial class StudioForm {
   quickPresets.OrderError+=Error;
 
   left.Controls.Add(quickPresets,0,1);
+  device.SizeChanged+=delegate{FitPresetAndSchematicWidth();};
+  quickPresets.SizeChanged+=delegate{FitPresetAndSchematicWidth();};
+  FitPresetAndSchematicWidth();
   showDraftLights=new CheckBox{Text=L10n.T("Показать выбранный вариант · пад пока не изменён"),AutoSize=true,Margin=new Padding(0,8,0,0)};showDraftLights.CheckedChanged+=delegate{if(!loading)RenderLighting();};left.Controls.Add(showDraftLights,0,2);
   var inspector=new StudioInspectorLayout{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty,Padding=new Padding(8)};inspector.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));inspector.RowStyles.Add(new RowStyle(SizeType.Percent,100));inspector.RowStyles.Add(new RowStyle(SizeType.Absolute,224));lightingInspector=inspector;layout.Controls.Add(inspector,1,0);var stack=Stack(inspector);inspector.SetRow(stack,0);stack.Padding=new Padding(12,8,12,8);
   var heading=TextLabel(L10n.T("Параметры подсветки"),300,true);

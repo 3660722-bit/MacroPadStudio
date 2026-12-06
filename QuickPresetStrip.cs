@@ -18,6 +18,18 @@ sealed class QuickPresetStrip:Panel {
   "Радар","Шахматный пульс","Встречные кометы","Маяки","Капли дождя","Неоновые створки","Блоки аркады"
  };
  const int Columns=6, Rows=7, PageSize=Columns*Rows;
+ const int RailWidth=14,RailGap=6,MaximumCardSide=90;
+ const int RailSpace=RailWidth+RailGap;
+ const int MaximumTileSide=MaximumCardSide+2*QuickPresetTile.CardInset;
+ internal static readonly Size PreferredGallerySize=new Size(Columns*MaximumTileSide+RailSpace,Rows*MaximumTileSide);
+ int widthLimit=int.MaxValue;
+ internal int WidthLimit {
+  set {if(widthLimit!=value){widthLimit=value;PerformLayout();}}
+ }
+ internal static int BlockWidth(int availableWidth) {
+  int tileSide=Math.Min(MaximumTileSide,Math.Max(1,(availableWidth-RailSpace)/Columns));
+  return Columns*tileSide+RailSpace;
+ }
  readonly List<QuickPresetTile> tiles=new List<QuickPresetTile>();
  readonly Panel viewport=new Panel();
  readonly Panel content=new Panel();
@@ -25,7 +37,7 @@ sealed class QuickPresetStrip:Panel {
  int offset, pageHeight=1;
  readonly Label title, position;
  readonly PresetPageArrow back, forward;
- readonly ToolTip tips=new ToolTip{OwnerDraw=true,InitialDelay=400,ReshowDelay=120};
+ readonly StudioToolTip tips=new StudioToolTip{OwnerDraw=true,ReshowDelay=120};
  readonly Stopwatch clock=Stopwatch.StartNew();
  readonly Timer previewTimer=new Timer{Interval=33};
  internal const int CycleSize=Columns*3;
@@ -82,6 +94,7 @@ sealed class QuickPresetStrip:Panel {
  PresetPageArrow Arrow(string caption,int direction) {
   var button=new PresetPageArrow(direction){AccessibleName=caption,Size=new Size(32,28)};
   tips.SetToolTip(button,caption);
+  tips.Track(button);
   button.Click+=delegate{ScrollSet(direction);};
   return button;
  }
@@ -112,6 +125,7 @@ sealed class QuickPresetStrip:Panel {
     else if(tile.Bottom>offset+viewport.ClientSize.Height)SetOffset(tile.Bottom-viewport.ClientSize.Height);
    };
    tips.SetToolTip(tile,L10n.Caption(preset.Name)+PresetFrames.PreviewNote(preset));
+   tips.Track(tile);
    tiles.Add(tile);
    content.Controls.Add(tile);
   }
@@ -233,27 +247,23 @@ sealed class QuickPresetStrip:Panel {
  protected override void OnLayout(LayoutEventArgs e) {
   base.OnLayout(e);
   if(forward==null || presets==null)return;
-  int width=ClientSize.Width;
-  title.SetBounds(0,0,Math.Max(0,width-134),28);
-  forward.SetBounds(Math.Max(0,width-32),0,32,28);
-  position.SetBounds(Math.Max(0,width-91),0,55,28);
-  back.SetBounds(Math.Max(0,width-127),0,32,28);
-  const int railWidth=14;
-  int gridWidth=Math.Max(1,width-railWidth-6);
-  int cell=Math.Max(1,gridWidth/Columns);
-  int tileSide=Math.Min(92,Math.Max(1,cell-10));
-  int rowHeight=tileSide+12;
-  const int gap=12;
-  pageHeight=Rows*rowHeight+gap;
-  viewport.SetBounds(0,36,gridWidth,Math.Max(0,Math.Min(ClientSize.Height-36,Rows*rowHeight)));
-  rail.SetBounds(Math.Max(0,width-railWidth),36,railWidth,viewport.Height);
+  int blockWidth=BlockWidth(Math.Min(ClientSize.Width,widthLimit));
+  int gridWidth=blockWidth-RailSpace;
+  int tileSide=gridWidth/Columns;
+  int gridStart=Math.Max(0,(ClientSize.Width-blockWidth)/2);
+  int gridEnd=gridStart+gridWidth;
+  title.SetBounds(gridStart,0,Math.Max(0,gridWidth-134),28);
+  forward.SetBounds(Math.Max(gridStart,gridEnd-32),0,32,28);
+  position.SetBounds(Math.Max(gridStart,gridEnd-91),0,55,28);
+  back.SetBounds(Math.Max(gridStart,gridEnd-127),0,32,28);
+  pageHeight=Rows*tileSide;
+  viewport.SetBounds(gridStart,36,gridWidth,Math.Max(0,Math.Min(ClientSize.Height-36,pageHeight)));
+  rail.SetBounds(gridEnd+RailGap,36,RailWidth,viewport.Height);
   int rows=(tiles.Count+Columns-1)/Columns;
-  content.Size=new Size(gridWidth,rows*rowHeight+Math.Max(0,Pages-1)*gap);
-  int tileBounds=tileSide+8;
+  content.Size=new Size(gridWidth,rows*tileSide);
   for(int i=0;i<tiles.Count;i++){
-   int left=i%Columns*cell+(cell-tileBounds)/2;
    tiles[i].TabIndex=i;
-   tiles[i].SetBounds(left,(i/Columns)*rowHeight+(i/PageSize)*gap,tileBounds,tileBounds);
+   tiles[i].SetBounds(i%Columns*tileSide,i/Columns*tileSide,tileSide,tileSide);
   }
   SetOffset(offset);
  }
@@ -354,6 +364,7 @@ sealed class PresetPageArrow:Button {
 }
 
 sealed class QuickPresetTile:Button {
+ internal const int CardInset=4;
  double time,phase;
  PresetFrames preview;
  byte[] liveFrame;
@@ -391,17 +402,17 @@ sealed class QuickPresetTile:Button {
   g.Clear(StudioTheme.Background);
   if(Preset==null || Width<12)return;
   g.SmoothingMode=SmoothingMode.AntiAlias;
-  float side=Math.Min(Width,Height)-10;
+  float side=Math.Min(Width,Height)-2*CardInset;
   if(side<12)return;
   float left=(Width-side)/2, top=(Height-side)/2;
   var card=new RectangleF(left,top,side,side);
+  Drawing.Fill(g,card,8,active?Color.FromArgb(27,41,25):hover?StudioTheme.Card:Color.FromArgb(28,28,28));
   if(active){
-   for(int radius=4;radius>=1;radius--){
-    var halo=card;halo.Inflate(radius,radius);
-    Drawing.Border(g,halo,8+radius,Color.FromArgb(16+(4-radius)*15,StudioTheme.Accent),2);
+   for(int inset=-1;inset<=3;inset++){
+    var halo=card;halo.Inflate(-inset,-inset);
+    Drawing.Border(g,halo,8-inset,Color.FromArgb(55-10*Math.Abs(inset),StudioTheme.Accent),2);
    }
   }
-  Drawing.Fill(g,card,8,active?Color.FromArgb(27,41,25):hover?StudioTheme.Card:Color.FromArgb(28,28,28));
   var border=dropTarget?StudioTheme.Text:active?StudioTheme.Accent:selected?StudioTheme.Draft:hover||Focused?StudioTheme.Secondary:StudioTheme.Border;
   Drawing.Border(g,card,8,border,dropTarget?2:active||selected?1.5f:1);
   if(active&&selected){

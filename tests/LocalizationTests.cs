@@ -39,11 +39,11 @@ static class LocalizationTests {
   L10n.Use("en");
   Check(AssignmentSheet.Read(russian)[0].Description==sheet[0].Description,"Russian CSV and user text survive in English");
   var large=new Size(6000,4500);
-  Check(StudioForm.WindowSizeFor(large,96)==new Size(1400,1172),"Fixed size at 100%");
-  Check(StudioForm.WindowSizeFor(large,120)==new Size(1750,1465),"Fixed size at 125%");
-  Check(StudioForm.WindowSizeFor(large,144)==new Size(2100,1758),"Fixed size at 150%");
-  Check(StudioForm.WindowSizeFor(large,192)==new Size(2800,2344),"Fixed size at 200%");
-  Check(StudioForm.WindowSizeFor(new Size(2560,1500),240)==new Size(2500,1440),"Fit to smaller work area at 250%");
+  Check(StudioForm.WindowSizeFor(large,96)==new Size(1224,1044),"Fixed size at 100%");
+  Check(StudioForm.WindowSizeFor(large,120)==new Size(1378,1134),"Fixed size at 125%");
+  Check(StudioForm.WindowSizeFor(large,144)==new Size(1532,1223),"Fixed size at 150%");
+  Check(StudioForm.WindowSizeFor(large,192)==new Size(1840,1402),"Fixed size at 200%");
+  Check(StudioForm.WindowSizeFor(new Size(2560,1500),240)==new Size(2148,1440),"Fit to smaller work area at 250%");
   Console.WriteLine("PASS localization, stable macro actions, cross-language CSV and fixed window size at 100–250%");
   return 0;
  }

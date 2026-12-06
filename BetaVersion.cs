@@ -5,5 +5,5 @@ using System.Reflection;
 [assembly: AssemblyDescription("SDCX D18A configuration utility for Windows")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
-[assembly: AssemblyInformationalVersion("0.1.0-beta.5")]
+[assembly: AssemblyInformationalVersion("0.1.0-beta.6")]
 #endif

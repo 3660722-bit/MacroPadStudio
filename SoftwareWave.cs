@@ -31,7 +31,7 @@ public static class WaveRenderer {
    double shape=WavePatterns.Level(config.Pattern,i,phase);
    var color=config.Palette==null?config.Color:PaletteEffects.Motion(config.Pattern,config.Palette,i,phase);
    double level=brightness;
-   if(background.IsEmpty)level*=.015+.985*shape;
+   if(background.IsEmpty)level*=shape;
    else color=PaletteEffects.Mix(background,color,shape);
    frame[i*3]=(byte)Math.Round(color.R*level);
    frame[i*3+1]=(byte)Math.Round(color.G*level);

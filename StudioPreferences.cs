@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace MacroPadStudio {
 sealed partial class StudioForm {
  bool restartLanguage;
- static readonly Size DesignWindowSize=new Size(1400,1172);
+ static readonly Size DesignWindowSize=new Size(1224,1044);
 
  void AddLanguageMenu(ContextMenuStrip menu){
   var languages=new ToolStripMenuItem(L10n.T("Язык"));
@@ -26,10 +26,14 @@ sealed partial class StudioForm {
  }
 
  internal static Size WindowSizeFor(Size workingArea,int dpi){
-  int margin=(int)Math.Round(12*dpi/96.0);
+  double scale=dpi/96.0;
+  int margin=(int)Math.Round(12*scale);
+  var gallery=QuickPresetStrip.PreferredGallerySize;
+  int width=gallery.Width+(int)Math.Round((DesignWindowSize.Width-gallery.Width)*scale);
+  int height=gallery.Height+(int)Math.Round((DesignWindowSize.Height-gallery.Height)*scale);
   return new Size(
-   Math.Min((int)Math.Round(DesignWindowSize.Width*dpi/96.0),Math.Max(1,workingArea.Width-2*margin)),
-   Math.Min((int)Math.Round(DesignWindowSize.Height*dpi/96.0),Math.Max(1,workingArea.Height-2*margin)));
+   Math.Min(width,Math.Max(1,workingArea.Width-2*margin)),
+   Math.Min(height,Math.Max(1,workingArea.Height-2*margin)));
  }
  void FitToScreen(){
   if(WindowState!=FormWindowState.Normal)return;

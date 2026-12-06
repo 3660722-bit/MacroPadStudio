@@ -7,7 +7,7 @@ sealed partial class StudioForm {
  ListView assignmentList;
  Button assignmentViewButton;
  bool assignmentListShown,selectingListRow;
- readonly ToolTip assignmentTips=new ToolTip{InitialDelay=400};
+ readonly StudioToolTip assignmentTips=new StudioToolTip();
  readonly string[] RegulatorNames={L10n.T("Верхний левый регулятор"),L10n.T("Верхний правый регулятор"),L10n.T("Верхний диск"),L10n.T("Нижний диск")};
  readonly string[] RegulatorGestures={L10n.T("Нажатие"),L10n.T("Против часовой"),L10n.T("По часовой")};
  int SelectedPhysical {get{return selected<16?selected:16+(selected-16)*3+part;}}
@@ -57,6 +57,7 @@ sealed partial class StudioForm {
   assignmentList.ContextMenuStrip=editMenu;
   Disposed+=delegate{editMenu.Dispose();};
   surface.Controls.Add(assignmentList);
+  foreach(var element in device.Elements)assignmentTips.Track(element);
   Disposed+=delegate{assignmentTips.Dispose();};
  }
 

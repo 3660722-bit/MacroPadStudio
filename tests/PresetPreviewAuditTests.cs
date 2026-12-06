@@ -11,13 +11,25 @@ class PresetPreviewAuditTests {
   Check(catalog.All(p=>p.CustomLight!=null||p.SoftwareWave||p.Mode!=2&&p.Mode!=4),"Factory single-color pulses are absent from the gallery");
   var basis=new byte[]{1,0,1,4,2,0,1,0,0,255,255};
   var rgb=new byte[84];
-  int software=0,native=0,samples=0;
+  int software=0,native=0,samples=0,offKeys=0;
   foreach(var preset in catalog){
    var preview=new PresetFrames(preset);
    if(preset.SoftwareWave){
     software++;
+    var config=preset.SavedWave;
+    var background=PaletteEffects.Background(config);
     foreach(double time in new[]{0.0,.08,.64,1.23,2.4,5.6,13.2,31.9}){
-     Check(preview.Frame(time).SequenceEqual(WaveRenderer.Frame(preset.SavedWave,time)),preset.Name+" preview vs transmitted frame");
+     var rendered=WaveRenderer.Frame(config,time);
+     Check(preview.Frame(time).SequenceEqual(rendered),preset.Name+" preview vs transmitted frame");
+     double phase=time*WaveRenderer.PhasePerSecond(config.Speed);
+     for(int i=0;i<16;i++){
+      if(WavePatterns.Level(config.Pattern,i,phase)!=0)continue;
+      if(background.IsEmpty)offKeys++;
+      double brightness=config.Brightness/4.0;
+      Check(rendered[i*3]==Math.Round(background.R*brightness) &&
+       rendered[i*3+1]==Math.Round(background.G*brightness) &&
+       rendered[i*3+2]==Math.Round(background.B*brightness),preset.Name+" inactive key uses only its configured background");
+     }
      samples++;
     }
     continue;
@@ -46,6 +58,7 @@ class PresetPreviewAuditTests {
     Check(new[]{.6,1.7,2.4}.Any(t=>!frame.SequenceEqual(preview.Frame(t))),preset.Name+" animates");
    }
   }
+  Check(offKeys>0,"Sampled unlit software keys with no background");
   var lavender=new byte[]{1,0,4,4,2,0,1,255,184,125,219};
   var palette=lavender.ToArray();
   palette[6]=0;

@@ -1,4 +1,4 @@
-# MacroPad Studio 0.1.0 Beta 5
+# MacroPad Studio 0.1.0 Beta 6
 
 MacroPad Studio configures key assignments, macros and RGB lighting on the SDCX D18A USB macro pad on Windows 11 x64. It supports 16 keys, two knobs and two large dials. Each knob and dial supports a press and rotation in either direction.
 
@@ -11,7 +11,7 @@ MacroPad Studio configures key assignments, macros and RGB lighting on the SDCX 
 
 ## Assignments and macros
 
-Choose a control on the pad layout or open **Assignments → List**. Hover over a control to see its action. Double-click the description column or press **F2** to edit a description stored on this computer.
+Choose a control on the pad layout or open **Assignments → List**. Hover over a control to see its action. The tooltip closes when the pointer leaves. Click an arc above a knob or dial to configure that rotation direction, or click the center circle to configure a press. Double-click the description column or press **F2** to edit a description stored on this computer.
 
 Choose a layout under **Assignments → Presets**, review the draft, and click **Write layout to pad**. **Export CSV…** and **Import CSV…** exchange assignments and descriptions. Keep the IDs in the first column. Enter a key with optional `Ctrl + Shift + Alt + Win` modifiers, or enter the four HID bytes.
 
@@ -19,7 +19,7 @@ On **Macros**, record a sequence or add individual events, review it, save it to
 
 ## Lighting and Chroma
 
-Select a lighting preset to apply it. Software effects have a ten-step speed slider and keep playing while Studio runs, including when minimized to the tray.
+The gallery shows six animated previews per row. Select a lighting preset to apply it. Software effects have a ten-step speed slider and keep playing while Studio runs, including when minimized to the tray. Inactive keys can go fully dark in software effects with no configured background.
 
 To mirror a software effect to compatible Razer devices, choose **Integration → Enable Chroma sync**. Chroma SDK must be running with Chroma Apps enabled. [Chroma SDK documentation](https://assets.razerzone.com/dev_portal/REST/html/index.html)
 
@@ -33,4 +33,4 @@ Build on Windows with .NET Framework 4.8 by running `.\build.ps1 -PublicBeta`. S
 
 ## Screenshots
 
-[Lighting](docs/screenshots/lighting-ru.png) · [Assignments](docs/screenshots/assignments-en.png)
+[Lighting](docs/screenshots/lighting-ru.png) · [Assignments](docs/screenshots/assignments-en.png). These screenshots use a test profile.
