@@ -1,0 +1,15 @@
+using System;
+using System.Collections.Generic;
+
+namespace MacroPadStudio {
+public static class MacroEditing {
+ public static List<MacroEvent> Parse(List<MacroDraftRow> rows){var list=new List<MacroEvent>();for(int i=0;i<rows.Count;i++){try{var row=rows[i];int kind=row.Kind=="Клавиша"?2:row.Kind=="Кнопка мыши"?3:row.Kind=="Колесо ↑↓"?4:row.Kind=="Колесо ←→"?5:0;if(kind==0)throw new InvalidOperationException(L10n.T("Выберите тип события"));string key=(row.Key??"").Trim();int code;
+  if(kind==2)code=KeyCatalog.ParseKey(key);else if(kind==3){code=key.Equals("ЛКМ",StringComparison.OrdinalIgnoreCase)?1:key.Equals("ПКМ",StringComparison.OrdinalIgnoreCase)?2:key.Equals("СКМ",StringComparison.OrdinalIgnoreCase)?4:key.Equals("Назад",StringComparison.OrdinalIgnoreCase)?8:key.Equals("Вперёд",StringComparison.OrdinalIgnoreCase)?16:int.Parse(key);if(code!=1&&code!=2&&code!=4&&code!=8&&code!=16)throw new InvalidOperationException(L10n.T("Выберите ЛКМ, ПКМ, СКМ, Назад или Вперёд"));}
+  else if(kind==4){if(key.Equals("Вверх",StringComparison.OrdinalIgnoreCase))code=1;else if(key.Equals("Вниз",StringComparison.OrdinalIgnoreCase))code=255;else throw new InvalidOperationException(L10n.T("Направление: Вверх или Вниз"));}
+  else {if(key.Equals("Вправо",StringComparison.OrdinalIgnoreCase))code=1;else if(key.Equals("Влево",StringComparison.OrdinalIgnoreCase))code=255;else throw new InvalidOperationException(L10n.T("Направление: Влево или Вправо"));}
+  int delay=int.Parse(row.Delay??"0");if(delay<0||delay>65535)throw new InvalidOperationException(L10n.T("Пауза: от 0 до 65535 мс"));bool press=row.Action=="Нажать"||row.Action=="Прокрутить";if(!press&&row.Action!="Отпустить")throw new InvalidOperationException(L10n.T("Выберите Нажать или Отпустить"));list.Add(new MacroEvent{Kind=kind,Code=code,Press=press,Delay=delay});
+ }catch(Exception e){throw new InvalidOperationException(L10n.T("Событие ")+(i+1)+": "+e.Message);}}return list;}
+ public static List<MacroDraftRow> Rows(List<MacroEvent> events){var rows=new List<MacroDraftRow>();foreach(var e in events){string key=e.Kind==2?Assignment.Key((byte)e.Code):e.Kind==3?(e.Code==1?"ЛКМ":e.Code==2?"ПКМ":e.Code==4?"СКМ":e.Code==8?"Назад":"Вперёд"):e.Kind==4?(e.Code==255?"Вниз":"Вверх"):(e.Code==255?"Влево":"Вправо");rows.Add(new MacroDraftRow{Kind=e.Kind==2?"Клавиша":e.Kind==3?"Кнопка мыши":e.Kind==4?"Колесо ↑↓":"Колесо ←→",Key=key,Action=e.Kind>=4?"Прокрутить":e.Press?"Нажать":"Отпустить",Delay=e.Delay.ToString()});}return rows;}
+ public static void Balanced(List<MacroEvent> events){var held=new HashSet<int>();for(int i=0;i<events.Count;i++){var e=events[i];if(e.Kind>=4)continue;int id=e.Kind*256+e.Code;if(e.Press){if(!held.Add(id))throw new InvalidOperationException(L10n.T("Событие ")+(i+1)+": повторное нажатие без отпускания");}else if(!held.Remove(id))throw new InvalidOperationException(L10n.T("Событие ")+(i+1)+": отпускание без нажатия");}if(held.Count!=0)throw new InvalidOperationException(L10n.T("В конце макроса остались нажатые клавиши или кнопки. Добавьте отпускание."));}
+}
+}
