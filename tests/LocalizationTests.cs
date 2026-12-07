@@ -15,6 +15,7 @@ static class LocalizationTests {
  static int Main(){
   L10n.Use("en");
   foreach(var text in new[]{"Назначения","Подсветка","Макросы","Интеграция","Язык"})English(L10n.T(text));
+  foreach(var text in new[]{"Автопрофиль","Настроить автовыбор","Включить автовыбор","Подсветка берётся из выбранного профиля.","Открыть сайт","Адрес сайта","Сохранить ссылку","Проверить ссылку","Пресет","Без пресета","Сбросить изменения пресета","Импорт / Экспорт  ▾","Запускать при входе в Windows","Не удалось сохранить ссылку и восстановить назначение."})English(L10n.T(text));
   foreach(var text in WavePatterns.Names.Concat(WavePatterns.Descriptions))English(L10n.Caption(text));
   foreach(var preset in PresetLibrary.BuiltIn())English(L10n.Caption(preset.Name));
   foreach(var preset in AssignmentPreset.All){
