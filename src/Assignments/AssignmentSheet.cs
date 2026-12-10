@@ -18,36 +18,49 @@ static class AssignmentSheet {
   .Concat(Enumerable.Range(1,4).SelectMany(i=>new[]{"R"+i+"-Press","R"+i+"-CCW","R"+i+"-CW"})).ToArray();
  static readonly HashSet<byte> Keys=new HashSet<byte>(KeyCatalog.Keyboard().Select(x=>x.B));
 
- internal static string Write(IEnumerable<AssignmentSheetRow> rows,Func<int,string> label,char separator=';'){
+ internal static string Write(IEnumerable<AssignmentSheetRow> rows,Func<int,string> label,char separator=';',string process=null){
   var csv=new StringBuilder();
-  WriteRow(csv,L10n.Language=="en"?EnglishHeader:Header,separator);
+  var header=L10n.Language=="en"?EnglishHeader:Header;
+  WriteRow(csv,process==null?header:header.Concat(new[]{L10n.T("Процесс")}),separator);
   foreach(var row in rows){
    var a=row.Value;
    bool keyboard=a.Type==32&&(a.A&0xf0)==0&&a.C==0&&Keys.Contains(a.B);
    var mods=string.Join(" + ",Modifiers.Where((name,i)=>(a.A&(1<<i))!=0));
-   WriteRow(csv,new[]{Ids[row.Physical],label(row.Physical),keyboard?Assignment.Key(a.B):"",keyboard?mods:"",
-    row.Description??"",keyboard?"":a.Hex},separator);
+   var values=new[]{Ids[row.Physical],label(row.Physical),keyboard?Assignment.Key(a.B):"",keyboard?mods:"",
+    row.Description??"",keyboard?"":a.Hex};
+   WriteRow(csv,process==null?values:values.Concat(new[]{process}),separator);
   }
   return csv.ToString();
  }
 
- internal static AssignmentSheetRow[] Read(string csv){
+ internal static AssignmentSheetRow[] Read(string csv){string process;return Read(csv,out process);}
+ internal static AssignmentSheetRow[] Read(string csv,out string process){
+  process=null;
   if(string.IsNullOrEmpty(csv)||csv.Length>65536)throw new InvalidDataException(L10n.T("Таблица пуста или превышает 64 КБ."));
   csv=csv.TrimStart('\uFEFF');
   int end=csv.IndexOfAny(new[]{'\r','\n'});
   string first=end<0?csv:csv.Substring(0,end);
   char separator=first.Contains(";")?';':',';
   var records=Parse(csv,separator);
+  bool withProcess=records.Count>0&&records[0].Length==7&&
+   (records[0][6].Equals("Process",StringComparison.OrdinalIgnoreCase)||records[0][6]=="Процесс");
+  int width=withProcess?7:6;
   if(records.Count<2||records.Count>29||
-     !records[0].SequenceEqual(Header,StringComparer.OrdinalIgnoreCase)&&
-     !records[0].SequenceEqual(EnglishHeader,StringComparer.OrdinalIgnoreCase))
+     records[0].Length!=width||!records[0].Take(6).SequenceEqual(Header,StringComparer.OrdinalIgnoreCase)&&
+     !records[0].Take(6).SequenceEqual(EnglishHeader,StringComparer.OrdinalIgnoreCase))
    throw new InvalidDataException(L10n.T("Не удалось распознать таблицу. Начните с CSV, выгруженного из MacroPad Studio."));
   var rows=new List<AssignmentSheetRow>();
   var seen=new HashSet<int>();
   for(int i=1;i<records.Count;i++){
    var fields=records[i];
    try{
-    if(fields.Length!=Header.Length)throw new FormatException(L10n.T("Ожидается ")+Header.Length+L10n.T(" столбцов."));
+    if(fields.Length!=width)throw new FormatException(L10n.T("Ожидается ")+width+L10n.T(" столбцов."));
+    if(withProcess){
+     string name=AutoProfileSettings.NormalizeProcess(Unprotect(fields[6]));
+     if(process!=null&&!string.Equals(name,process,StringComparison.OrdinalIgnoreCase))
+      throw new FormatException(L10n.T("У всей раскладки должно быть одно имя процесса."));
+     process=name;
+    }
     int physical=Array.FindIndex(Ids,id=>id.Equals(fields[0].Trim(),StringComparison.OrdinalIgnoreCase));
     if(physical<0||!seen.Add(physical))throw new FormatException(L10n.T("Неизвестный или повторяющийся ID «")+fields[0]+"».");
     string key=Unprotect(fields[2]).Trim();

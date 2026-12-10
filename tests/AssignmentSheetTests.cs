@@ -26,6 +26,15 @@ class AssignmentSheetTests {
     Check(converted.Length==28,"Expected all elements");
     Check(converted.Select(row=>row.Value.Hex).SequenceEqual(rows.Select(row=>row.Value.Hex)),"HID round trip");
     Check(converted.Select(row=>row.Description).SequenceEqual(rows.Select(row=>row.Description)),"Description round trip");
+    string process;
+    foreach(string lang in new[]{"ru","en"}){
+     L10n.Use(lang);
+     var bound=AssignmentSheet.Write(rows,i=>"K",separator,preset.Executable);
+     Check(AssignmentSheet.Read(bound,out process).Length==28&&process==preset.Executable,"Layout process round trip");
+    }
+    L10n.Use("ru");
+    AssignmentSheet.Read(output,out process);
+    Check(process==null,"Older CSV preserves the current process");
     count+=rows.Length;
    }
   }
@@ -34,6 +43,11 @@ class AssignmentSheetTests {
   Check(csv.Contains("\"'="),"Literal equals & formula description protected for Excel");
   var restored=AssignmentSheet.Read(csv).Single();
   Check(restored.Description==special.Description&&restored.Value.Hex==special.Value.Hex,"Quoted partial selection round trip");
+  var pair=new[]{special,new AssignmentSheetRow{Physical=1,Value=special.Value,Description="test"}};
+  string conflicting=AssignmentSheet.Write(pair,i=>"K",';',"chrome.exe");
+  int last=conflicting.LastIndexOf("chrome.exe",StringComparison.Ordinal);
+  Reject(conflicting.Substring(0,last)+conflicting.Substring(last).Replace("chrome.exe","msedge.exe"));
+  Reject(conflicting.Replace("chrome.exe","*.exe"));
   Reject(csv.Replace("\"K01\"","\"K90\""));
   Reject(csv+csv.Substring(csv.IndexOf('\n')+1));
   Reject(csv.Replace("Ctrl + Win","Ctrl + Super"));

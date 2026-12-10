@@ -1,1 +1,4 @@
 * text=auto
+# Beta 8 source archives are overlays for the matching Beta 7 device backend.
+/src/Device/Hid.cs export-ignore
+/src/Device/FirmwareRgbProfile.cs export-ignore

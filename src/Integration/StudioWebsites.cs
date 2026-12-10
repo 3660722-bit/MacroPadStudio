@@ -76,6 +76,10 @@ sealed partial class StudioForm {
   var existing=WebsiteAt(wire);
   var used=new HashSet<byte>(Enumerable.Range(0,28).Where(i=>i!=wire)
    .Select(At).Where(a=>a.Type==32).Select(a=>a.B));
+  foreach(var rule in drafts.SceneKeys.Values.Where(r=>r!=null)){
+   used.Add(rule.Trigger);
+   if(rule.Original!=null&&rule.Original.Type==32)used.Add(rule.Original.B);
+  }
   byte trigger=existing!=null&&!used.Contains(existing.Trigger)?existing.Trigger:
    (byte)Enumerable.Range(104,12).FirstOrDefault(k=>!used.Contains((byte)k));
   if(trigger==0){StudioDialogs.Show(this,L10n.T("Все сигналы F13–F24 заняты в этом профиле."));return;}
@@ -88,6 +92,7 @@ sealed partial class StudioForm {
     Exception saveFailure=null;
     try{
      drafts.Websites[wire.ToString()]=new WebsiteBinding{Url=uri.AbsoluteUri,Trigger=trigger};
+     drafts.SceneKeys.Remove(wire.ToString());
      drafts.Assignments.Remove(wire.ToString());
      drafts.Save();
     }catch(Exception saveError){saveFailure=saveError;}
@@ -108,18 +113,25 @@ sealed partial class StudioForm {
   websiteInput=new InputMonitor(Handle,true,serial);
   websiteInputSerial=serial;
   websiteInput.Observed+=HandleWebsiteKey;
+  websiteInput.Observed+=HandlePadSceneKey;
  }
  void StopWebsiteInput(){
   if(websiteInput!=null){websiteInput.Dispose();websiteInput=null;}
   websiteInputSerial=null;
   heldWebsiteKeys.Clear();
+  heldSceneKeys.Clear();
  }
  void SyncWebsiteInput(){
   if(drafts.Websites==null)drafts.Websites=new Dictionary<string,WebsiteBinding>();
-  if(!Enumerable.Range(0,28).Any(i=>WebsiteAt(i)!=null)){StopWebsiteInput();return;}
+  bool reactiveEnvironment=separateEnvironment&&environmentScene!=null&&environmentScene.Reactive;
+  if(!reactiveEnvironment&&editor.Snapshot.Light[2]!=3&&!Enumerable.Range(0,28).Any(i=>WebsiteAt(i)!=null||PadSceneAt(i)!=null)){StopWebsiteInput();return;}
   try{StartWebsiteInput();}catch(Exception error){Log(error.Message);}
  }
  async void HandleWebsiteKey(InputObservation key){
+  var scene=sharedScene;
+  if(!key.Released&&scene!=null&&!offlineLighting)scene.PulseKey();
+  var main=environmentScene;
+  if(!key.Released&&separateEnvironment&&main!=null&&(offlineLighting||!ReferenceEquals(main,scene)))main.PulseKey();
   if(key.Type!=32||key.B<104||key.B>115)return;
   if(key.Released){heldWebsiteKeys.Remove(key.B);return;}
   if(!heldWebsiteKeys.Add(key.B)||busy||exit||waitingForController||websiteCheckingProfile||

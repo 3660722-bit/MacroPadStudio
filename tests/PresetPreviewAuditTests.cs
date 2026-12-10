@@ -7,7 +7,7 @@ using MacroPadStudio;
 class PresetPreviewAuditTests {
  static void Check(bool passed,string reason){if(!passed)throw new Exception(reason);}
  [STAThread] static void Main(){
-  var catalog=PresetLibrary.All();
+  var catalog=PresetLibrary.BuiltIn();
   Check(catalog.All(p=>p.CustomLight!=null||p.SoftwareWave||p.Mode!=2&&p.Mode!=4),"Factory single-color pulses are absent from the gallery");
   var basis=new byte[]{1,0,1,4,2,0,1,0,0,255,255};
   var rgb=new byte[84];

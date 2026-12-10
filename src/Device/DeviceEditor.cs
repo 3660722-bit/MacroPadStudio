@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 namespace MacroPadStudio {
 public sealed class DeviceEditor {
  public DeviceSnapshot Snapshot;
+ readonly DeviceSnapshot[] verifiedProfiles=new DeviceSnapshot[6];
  public bool FirmwareVerified {get;private set;}
  internal VerifiedCalibration Topology {get{return FirmwareVerified&&Snapshot!=null?CalibrationStore.ForVerifiedFirmware(Snapshot.Serial):null;}}
  internal static string Archive(string serial){
@@ -25,39 +26,58 @@ public sealed class DeviceEditor {
    }finally{gate.Release();}
   }
  }
- internal async Task<bool> SwitchProfile(int profile,byte[] light,Func<bool> stillRequested,Action confirmed,Action lightConfirmed){
-  using(var gate=new System.Threading.Semaphore(1,1,"Local\\MacroPadStudioRead")){
-   if(!gate.WaitOne(0))throw new IOException(L10n.T("Устройство занято"));
+ internal async Task<bool> SwitchProfile(int profile,byte[] light,Func<bool> stillRequested,Action confirmed,Action lightConfirmed,SoftwareWave incoming=null){
+  var gate=new System.Threading.Semaphore(1,1,"Local\\MacroPadStudioRead");
+  bool transferred=false;
+  if(!gate.WaitOne(0)){gate.Dispose();throw new IOException(L10n.T("Устройство занято"));}
    try{
-    if(Snapshot==null||!FirmwareVerified)throw new IOException("Для этой прошивки доступно только чтение.");
+    if(Snapshot==null||!FirmwareVerified)throw new IOException(L10n.T("Для этой прошивки доступно только чтение."));
     var device=Backups.Device(Snapshot.Serial);
-    if(light!=null)Archive(device.Serial);
+    if(light!=null||incoming!=null){
+     var archive=Archive(device.Serial);
+     if(verifiedProfiles[profile]==null||!DeviceIdentity.Matches(verifiedProfiles[profile].Serial,device.Serial))
+      verifiedProfiles[profile]=LoadArchive(archive,profile,device.Serial);
+    }
     await FirmwareRgbProfile.Verify(device);
     var info=await Hid.Query(device,5);
     if(stillRequested!=null&&!stillRequested())return false;
-    if(info[16]!=profile)await Hid.SelectProfileForBackup(device,profile);
+    if(info[16]!=profile)await Hid.SelectProfile(device,profile,stillRequested!=null);
     if(confirmed!=null)confirmed();
 
     byte[] expected=null;
-    if(light!=null){
+    if(light!=null&&incoming==null){
      var response=await Hid.Query(device,10);
      if(response[2]!=11)throw new IOException(L10n.T("Неверная подсветка"));
      var current=response.Skip(5).Take(11).ToArray();
      var command=SettingsCodec.PrepareLight(light,current);
      expected=SettingsCodec.LightReadback(command);
-     if(!current.SequenceEqual(expected)){
-      await Hid.WriteLight(device,command);
-      await Task.Delay(100);
-      response=await Hid.Query(device,10);
-     }
-     if(response[2]==11&&expected.SequenceEqual(response.Skip(5).Take(11))&&lightConfirmed!=null)lightConfirmed();
+     if(!current.SequenceEqual(expected))await WriteLightConfirmed(device,command,expected);
+     if(lightConfirmed!=null)lightConfirmed();
     }
-    Snapshot=await Backups.Read(device);
-    if(Snapshot.Profile!=profile||expected!=null&&!Snapshot.Light.SequenceEqual(expected))
+    var verified=await Task.Run(()=>Backups.ReadConfirmed(device,verifiedProfiles[profile]));
+    Snapshot=verified;
+    if(verified.Profile!=profile||expected!=null&&!verified.Light.SequenceEqual(expected))
      throw new IOException(L10n.T("Не подтверждены профиль и подсветка."));
+    verifiedProfiles[profile]=verified;
+    if(incoming!=null){
+     byte[] returnLight=light==null?null:SettingsCodec.LightReadback(SettingsCodec.PrepareLight(light,verified.Light));
+     await incoming.StartSelected(device,verified,gate,returnLight);
+     transferred=true;
+    }
     return true;
-   }finally{gate.Release();}
-  }
+   }finally{if(!transferred){gate.Release();gate.Dispose();}}
+ }
+ internal static async Task WriteLightConfirmed(HidDevice device,byte[] command,byte[] expected){
+  await Hid.WriteLight(device,command);
+  // The D18A can discard a pending settings write when it receives an early query.
+  await Task.Delay(40);
+  var watch=System.Diagnostics.Stopwatch.StartNew();
+  do{
+   var response=await Hid.Query(device,10);
+   if(response[2]==11&&expected.SequenceEqual(response.Skip(5).Take(11)))return;
+   await Task.Delay(8);
+  }while(watch.ElapsedMilliseconds<500);
+  throw new IOException(L10n.T("Не подтверждены профиль и подсветка."));
  }
  public Task ApplyKey(int index,Assignment value){return ApplyKeys(new Dictionary<int,Assignment>{{index,value}});}
  internal static Assignment ReadKey(byte[] map,int index){
@@ -93,7 +113,7 @@ public sealed class DeviceEditor {
    if(!gate.WaitOne(0))throw new IOException(L10n.T("Устройство занято"));
    try{
     if(Snapshot==null)throw new IOException(L10n.T("Сначала прочитайте устройство"));
-    if(!FirmwareVerified)throw new IOException("Для этой прошивки доступно только чтение.");
+    if(!FirmwareVerified)throw new IOException(L10n.T("Для этой прошивки доступно только чтение."));
     var device=Backups.Device(Snapshot.Serial);
     Archive(device.Serial);
     await FirmwareRgbProfile.Verify(device);

@@ -33,7 +33,7 @@ static class KineticEffects {
     return Pulse(Math.Abs(col-1.5),blade,.77,.77)*(.6+.4*Math.Cos(row*.8-phase*.45)*Math.Cos(row*.8-phase*.45));
    case WavePattern.ArcadeBlocks:
     return Math.Max(Block(row,col,phase,false),Block(row,col,phase-6,true));
-   default:throw new InvalidOperationException("Неизвестный рисунок эффекта");
+   default:throw new InvalidOperationException(L10n.T("Неизвестный рисунок эффекта"));
   }
  }
 
@@ -47,7 +47,7 @@ static class KineticEffects {
    case WavePattern.RainDrops:return col;
    case WavePattern.NeonShutters:return col<2?0:2;
    case WavePattern.ArcadeBlocks:return (col/2)*2+row/2;
-   default:throw new InvalidOperationException("Неизвестный рисунок эффекта");
+   default:throw new InvalidOperationException(L10n.T("Неизвестный рисунок эффекта"));
   }
  }
 

@@ -4,6 +4,10 @@ using System.Windows.Forms;
 
 namespace MacroPadStudio {
 sealed partial class StudioForm {
+ Panel assignmentTable;
+ TextBox processField;
+ Label processHint;
+ Button saveProcess;
  ListView assignmentList;
  Button assignmentViewButton;
  bool assignmentListShown,selectingListRow;
@@ -14,7 +18,7 @@ sealed partial class StudioForm {
 
  void BuildAssignmentList(Panel surface){
   assignmentList=new ListView{
-   View=View.Details,Dock=DockStyle.Fill,Visible=false,OwnerDraw=true,BackColor=StudioNeon.Surface,
+   View=View.Details,Dock=DockStyle.Fill,OwnerDraw=true,BackColor=StudioNeon.Surface,
    FullRowSelect=true,MultiSelect=false,HideSelection=false,ShowItemToolTips=true,BorderStyle=BorderStyle.None,
    HeaderStyle=ColumnHeaderStyle.Nonclickable,AccessibleName=L10n.T("Назначения кнопок и регуляторов")
   };
@@ -56,7 +60,28 @@ sealed partial class StudioForm {
   editMenu.Items.Add(L10n.T("Изменить описание…"),null,delegate{EditAssignmentDescription(SelectedPhysical);});
   assignmentList.ContextMenuStrip=editMenu;
   Disposed+=delegate{editMenu.Dispose();};
-  surface.Controls.Add(assignmentList);
+  assignmentTable=new Panel{Dock=DockStyle.Fill,Visible=false};
+  var binding=new TableLayoutPanel{Dock=DockStyle.Top,Height=68,ColumnCount=3,RowCount=2,Margin=Padding.Empty};
+  binding.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+  binding.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+  binding.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+  binding.RowStyles.Add(new RowStyle(SizeType.Percent,60));
+  binding.RowStyles.Add(new RowStyle(SizeType.Percent,40));
+  var label=new Label{Text=L10n.T("Процесс"),Anchor=AnchorStyles.Left,AutoSize=true,Margin=new Padding(0,0,10,0)};
+  processField=new TextBox{AccessibleName=L10n.T("Процесс приложения"),Anchor=AnchorStyles.Left|AnchorStyles.Right,MaxLength=255};
+  saveProcess=Btn(L10n.T("Сохранить"),delegate{SaveProcessBinding();});
+  saveProcess.Anchor=AnchorStyles.Right;
+  processHint=new Label{Dock=DockStyle.Fill,AutoEllipsis=true,ForeColor=StudioTheme.Secondary,Margin=Padding.Empty};
+  binding.Controls.Add(label,0,0);binding.Controls.Add(processField,1,0);binding.Controls.Add(saveProcess,2,0);
+  binding.Controls.Add(processHint,0,1);binding.SetColumnSpan(processHint,3);
+  processField.TextChanged+=delegate{saveProcess.Enabled=drafts!=null&&processField.Enabled&&processField.Text!=drafts.ProcessBinding(true);};
+  processField.KeyDown+=delegate(object sender,KeyEventArgs e){
+   if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;SaveProcessBinding();}
+   if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;RefreshProcessBinding();}
+  };
+  assignmentTable.Controls.Add(assignmentList);
+  assignmentTable.Controls.Add(binding);
+  surface.Controls.Add(assignmentTable);
   foreach(var element in device.Elements)assignmentTips.Track(element);
   Disposed+=delegate{assignmentTips.Dispose();};
  }
@@ -68,12 +93,13 @@ sealed partial class StudioForm {
 
  void ToggleAssignmentList(){
   assignmentListShown=!assignmentListShown;
-  assignmentList.Visible=assignmentListShown;
+  assignmentTable.Visible=assignmentListShown;
   device.Visible=!assignmentListShown;
   assignmentViewButton.Text=assignmentListShown?L10n.T("Схема пада"):L10n.T("Список");
   assignmentViewButton.AccessibleName=assignmentListShown?L10n.T("Показать схему пада"):L10n.T("Показать все назначения");
   if(assignmentListShown){
-   assignmentList.BringToFront();
+   assignmentTable.BringToFront();
+   RefreshProcessBinding();
    UpdateAssignmentListSelection();
    assignmentList.Focus();
   }else{
@@ -82,8 +108,40 @@ sealed partial class StudioForm {
   }
  }
 
+ bool SaveProcessBinding(){
+  if(busy||drafts==null||drafts.Profile==0)return false;
+  try{
+   string value=AutoProfileSettings.NormalizeProcess(processField.Text);
+   if(drafts.AssignmentPresetName!=null)drafts.PendingLayoutExecutable=value;
+   else drafts.LayoutExecutable=value;
+   drafts.Save();
+   if(drafts.AssignmentPresetName==null){
+    DeviceAutoProfiles().Bind(drafts.Profile,value);
+    autoProfileFocus.Reset();
+   }
+   RefreshProcessBinding();
+   return true;
+  }catch(Exception error){Error(error);return false;}
+ }
+ void RefreshProcessBinding(){
+  if(processField==null||drafts==null)return;
+  bool baseProfile=drafts.Profile==0;
+  string value=drafts.ProcessBinding(true);
+  processField.Enabled=!baseProfile;
+  processField.Text=baseProfile?L10n.T("Все остальные окна"):value;
+  saveProcess.Enabled=false;
+  if(baseProfile)processHint.Text=L10n.T("Профиль 1 задаёт общую подсветку и работает во всех остальных окнах.");
+  else if(drafts.AssignmentPresetName!=null)processHint.Text=L10n.T("Черновик. Auto начнёт использовать этот процесс после записи раскладки.");
+  else{
+   int first=DeviceAutoProfiles().ProfileFor(value);
+   processHint.Text=first>0&&first<drafts.Profile?L10n.T("Этот процесс уже использует профиль ")+(first+1):
+    L10n.T("Auto выбирает этот профиль при наведении на окно приложения.");
+  }
+ }
+
  void RefreshAssignmentList(){
   if(assignmentList==null||editor.Snapshot==null)return;
+  RefreshProcessBinding();
   selectingListRow=true;
   assignmentList.BeginUpdate();
   try{

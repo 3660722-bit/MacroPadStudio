@@ -27,11 +27,13 @@ sealed class DeviceView:Panel {
  }
  int TopInset {get{return LogicalToDeviceUnits(lightingCaption==null?12:8);}}
  int CaptionHeight {get{return lightingCaption==null?0:2*lightingCaption.Font.Height+LogicalToDeviceUnits(8);}}
+ readonly Control presetPreview;
+ int PreviewSide {get{return presetPreview==null?0:LogicalToDeviceUnits(74);}}
  int CaptionGap {get{return lightingCaption==null?0:LogicalToDeviceUnits(8);}}
- float HeightScale {get{return (ClientSize.Height-TopInset-CaptionHeight-CaptionGap)/850f;}}
+ float HeightScale {get{return (ClientSize.Height-TopInset-Math.Max(CaptionHeight,PreviewSide)-CaptionGap)/850f;}}
  readonly Label lightingCaption;
  public readonly PadElement[] Elements=new PadElement[20]; RectangleF body;
- public DeviceView(Label lightingCaption=null) {DoubleBuffered=true;BackColor=Color.FromArgb(21,21,21);this.lightingCaption=lightingCaption;for(int i=0;i<20;i++){var e=new PadElement {Number=i<16?i+1:i-15,Knob=i>=16,Disk=i>=18,AccessibleName=i<16?L10n.T("Клавиша ")+(i+1):i<18?L10n.T("Верхний регулятор ")+(i-15):L10n.T("Диск ")+(i-17)};Elements[i]=e;Controls.Add(e);}if(lightingCaption!=null)Controls.Add(lightingCaption);}
+ public DeviceView(Label lightingCaption=null,Control preview=null) {presetPreview=preview;DoubleBuffered=true;BackColor=Color.FromArgb(21,21,21);this.lightingCaption=lightingCaption;for(int i=0;i<20;i++){var e=new PadElement {Number=i<16?i+1:i-15,Knob=i>=16,Disk=i>=18,AccessibleName=i<16?L10n.T("Клавиша ")+(i+1):i<18?L10n.T("Верхний регулятор ")+(i-15):L10n.T("Диск ")+(i-17)};Elements[i]=e;Controls.Add(e);}if(lightingCaption!=null)Controls.Add(lightingCaption);if(preview!=null)Controls.Add(preview);}
  protected override void OnResize(EventArgs e) {base.OnResize(e);LayoutSchematic();}
  void LayoutSchematic(){
   float s=lightingCaption==null
@@ -45,7 +47,14 @@ sealed class DeviceView:Panel {
   body=new RectangleF(x,y,w,h);
   if(lightingCaption!=null){
    int captionTop=(int)Math.Ceiling(body.Bottom)+CaptionGap;
-   lightingCaption.SetBounds(0,captionTop,Math.Min(ClientSize.Width,left+ChassisWidth),
+   int right=Math.Min(ClientSize.Width,left+ChassisWidth);
+   int captionWidth=right;
+   if(presetPreview!=null){
+    int side=Math.Min(PreviewSide,Math.Max(0,ClientSize.Height-captionTop));
+    presetPreview.SetBounds(Math.Max(0,right-side),captionTop,side,side);
+    captionWidth=Math.Max(0,presetPreview.Left-LogicalToDeviceUnits(8));
+   }
+   lightingCaption.SetBounds(0,captionTop,captionWidth,
     Math.Max(0,Math.Min(CaptionHeight,ClientSize.Height-captionTop)));
   }
   float smallKnobsLeft=(PortsBounds.Right+ChassisInnerBounds.Right-SmallKnobWidth-SmallKnobStep)/2;

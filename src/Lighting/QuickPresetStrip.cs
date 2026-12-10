@@ -18,7 +18,11 @@ sealed class QuickPresetStrip:Panel {
   "Радар","Шахматный пульс","Встречные кометы","Маяки","Капли дождя","Неоновые створки","Блоки аркады",
   OrbitLights.PresetName,"Циклоп","Краб","Летучая мышь","Робот-маяк","Лягушка","Пиксельный портал","Игральный кубик"
  };
- const int Columns=6, Rows=7, PageSize=Columns*Rows;
+ const int Columns=6, Rows=7;
+ internal const int PickerColumns=4,PickerRows=6;
+ readonly int columns,visibleRows;
+ readonly bool picker;
+ int PageSize {get{return columns*visibleRows;}}
  const int RailWidth=14,RailGap=6,MaximumCardSide=90;
  const int RailSpace=RailWidth+RailGap;
  const int MaximumTileSide=MaximumCardSide+2*QuickPresetTile.CardInset;
@@ -42,7 +46,7 @@ sealed class QuickPresetStrip:Panel {
  readonly Stopwatch clock=Stopwatch.StartNew();
  readonly Timer previewTimer=new Timer{Interval=33};
  internal const int CycleSize=Columns*3;
- readonly PresetOrder order=PresetOrder.Load();
+ readonly PresetOrder order;
  public LightingPreset[] CyclePresets(){return presets.Take(CycleSize).ToArray();}
  public string ActiveName {get{return active;}}
  QuickPresetTile dragged,dropTarget;
@@ -50,6 +54,8 @@ sealed class QuickPresetStrip:Panel {
  long lastDragScroll;
  public event Action<Exception> OrderError;
  LightingPreset[] presets;
+ internal IEnumerable<LightingPreset> Catalog {get{return presets;}}
+ internal void ShowSharedScene(string name){readActiveFrame=null;SetSelection(null);if(active!=name)HighlightActive(name);}
 
  string selected,active;
  Func<byte[]> readActiveFrame;
@@ -57,18 +63,27 @@ sealed class QuickPresetStrip:Panel {
  public event Action<LightingPreset> Chosen;
 
 
- public QuickPresetStrip() {
+ public QuickPresetStrip():this(null,null){}
+ internal QuickPresetStrip(LightingPreset[] catalog,string heading) {
+  picker=catalog!=null;
+  columns=picker?PickerColumns:Columns;
+  visibleRows=picker?PickerRows:Rows;
+  if(!picker)order=PresetOrder.Load();
   Dock=DockStyle.Fill;
   Margin=Padding.Empty;
   Tag="canvas";
-  title=new Label{Text=L10n.T("Быстрые пресеты"),Font=new Font("Segoe UI",10,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
+  title=new Label{AutoEllipsis=true,Text=heading??L10n.T("Быстрые пресеты"),Font=new Font("Segoe UI",10,FontStyle.Bold),TextAlign=ContentAlignment.MiddleLeft};
   position=new Label{TextAlign=ContentAlignment.MiddleCenter,AccessibleName=L10n.T("Номер набора пресетов")};
   back=Arrow(L10n.T("Предыдущий набор пресетов"),-1);
   forward=Arrow(L10n.T("Следующий набор пресетов"),1);
+  if(picker){
+   BackColor=viewport.BackColor=content.BackColor=StudioTheme.Background;
+   title.ForeColor=StudioTheme.Text;
+   position.ForeColor=StudioTheme.Secondary;
+  }
   viewport.Tag="canvas";
   content.Tag="canvas";
-  WireDrop(content);
-  WireDrop(viewport);
+  if(!picker){WireDrop(content);WireDrop(viewport);}
   viewport.Controls.Add(content);
   Controls.AddRange(new Control[]{title,position,back,forward,viewport,rail});
   viewport.MouseWheel+=delegate(object sender,MouseEventArgs args){ScrollWheel(args);};
@@ -84,10 +99,10 @@ sealed class QuickPresetStrip:Panel {
    using(var pen=new Pen(StudioTheme.Border))args.Graphics.DrawRectangle(pen,0,0,args.Bounds.Width-1,args.Bounds.Height-1);
    TextRenderer.DrawText(args.Graphics,args.ToolTipText,Font,args.Bounds,StudioTheme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
   };
-  Reload();
+  if(picker)SetCatalog(catalog);else Reload();
   previewTimer.Tick+=delegate{
    var form=FindForm();
-   if(form!=null && form.WindowState!=FormWindowState.Minimized)Animate();
+   if(picker||form!=null&&form.WindowState!=FormWindowState.Minimized)Animate();
   };
   VisibleChanged+=delegate{previewTimer.Enabled=Visible;};
   previewTimer.Enabled=Visible;
@@ -100,6 +115,7 @@ sealed class QuickPresetStrip:Panel {
   return button;
  }
  int Pages {get{return Math.Max(1,(presets.Length+PageSize-1)/PageSize);}}
+ internal static Size PickerSize(int side){return new Size(side*PickerColumns+RailSpace,36+side*PickerRows);}
  public void Reload() {
   List<LightingPreset> library;
   var builtIn=PresetLibrary.BuiltIn();
@@ -109,7 +125,10 @@ sealed class QuickPresetStrip:Panel {
   var showcase=builtIn.Where(p=>p.SavedWave!=null&&p.SavedWave.Pattern>=WavePattern.Campfire);
   var front=Featured.Select(n=>builtIn.FirstOrDefault(p=>p.Name==n))
    .Concat(NextSet.Select(n=>library.FirstOrDefault(p=>p.Name==n))).Where(p=>p!=null).Concat(showcase);
-  presets=order.Apply(front.Concat(library.OrderByDescending(p=>p.SoftwareWave))).ToArray();
+  SetCatalog(order.Apply(front.Concat(library.OrderByDescending(p=>p.SoftwareWave))).ToArray());
+ }
+ void SetCatalog(LightingPreset[] catalog){
+  presets=catalog;
   int previousOffset=offset;
   viewport.SuspendLayout();
   content.SuspendLayout();
@@ -119,7 +138,11 @@ sealed class QuickPresetStrip:Panel {
    var tile=new QuickPresetTile();
    tile.SetPreset(preset);
    tile.Click+=delegate{if(Chosen!=null)Chosen(preset);};
-   WireDrag(tile);
+   if(!picker)WireDrag(tile);
+   else tile.PreviewKeyDown+=delegate(object sender,PreviewKeyDownEventArgs e){
+    if(e.KeyCode==Keys.Up||e.KeyCode==Keys.Down||e.KeyCode==Keys.Left||e.KeyCode==Keys.Right)e.IsInputKey=true;
+   };
+   if(picker)tile.KeyDown+=PickerKeyDown;
    tile.MouseWheel+=delegate(object sender,MouseEventArgs args){ScrollWheel(args);};
    tile.Enter+=delegate{
     if(tile.Top<offset)SetOffset(tile.Top);
@@ -136,6 +159,22 @@ sealed class QuickPresetStrip:Panel {
   HighlightActive(active);
   PerformLayout();
   SetOffset(previousOffset);
+ }
+ void PickerKeyDown(object sender,KeyEventArgs e){
+  int index=tiles.IndexOf((QuickPresetTile)sender);
+  switch(e.KeyCode){
+   case Keys.Up:index-=columns;break;
+   case Keys.Down:index+=columns;break;
+   case Keys.Left:index--;break;
+   case Keys.Right:index++;break;
+   case Keys.PageUp:index-=PageSize;break;
+   case Keys.PageDown:index+=PageSize;break;
+   case Keys.Home:index=0;break;
+   case Keys.End:index=tiles.Count-1;break;
+   default:return;
+  }
+  e.SuppressKeyPress=true;
+  tiles[Math.Max(0,Math.Min(tiles.Count-1,index))].Focus();
  }
  void WireDrag(QuickPresetTile tile){
   WireDrop(tile);
@@ -230,6 +269,14 @@ sealed class QuickPresetStrip:Panel {
   HighlightActive(current);
   return current;
  }
+ internal void RevealActive(string name,Func<byte[]> frame){
+  readActiveFrame=frame;
+  HighlightActive(name);
+  int index=Array.FindIndex(presets,p=>p.Name==name);
+  if(index>=0)SetOffset(index/PageSize*pageHeight);
+  if(picker&&tiles.Count>0)tiles[Math.Max(0,index)].Focus();
+  Animate();
+ }
  public void ClearActive(){readActiveFrame=null;HighlightActive(null);}
  void HighlightActive(string name){
   active=name;
@@ -248,23 +295,23 @@ sealed class QuickPresetStrip:Panel {
  protected override void OnLayout(LayoutEventArgs e) {
   base.OnLayout(e);
   if(forward==null || presets==null)return;
-  int blockWidth=BlockWidth(Math.Min(ClientSize.Width,widthLimit));
+  int blockWidth=picker?Math.Max(RailSpace+columns,ClientSize.Width):BlockWidth(Math.Min(ClientSize.Width,widthLimit));
   int gridWidth=blockWidth-RailSpace;
-  int tileSide=gridWidth/Columns;
+  int tileSide=gridWidth/columns;
   int gridStart=Math.Max(0,(ClientSize.Width-blockWidth)/2);
   int gridEnd=gridStart+gridWidth;
   title.SetBounds(gridStart,0,Math.Max(0,gridWidth-134),28);
   forward.SetBounds(Math.Max(gridStart,gridEnd-32),0,32,28);
   position.SetBounds(Math.Max(gridStart,gridEnd-91),0,55,28);
   back.SetBounds(Math.Max(gridStart,gridEnd-127),0,32,28);
-  pageHeight=Rows*tileSide;
+  pageHeight=visibleRows*tileSide;
   viewport.SetBounds(gridStart,36,gridWidth,Math.Max(0,Math.Min(ClientSize.Height-36,pageHeight)));
   rail.SetBounds(gridEnd+RailGap,36,RailWidth,viewport.Height);
-  int rows=(tiles.Count+Columns-1)/Columns;
+  int rows=(tiles.Count+columns-1)/columns;
   content.Size=new Size(gridWidth,rows*tileSide);
   for(int i=0;i<tiles.Count;i++){
    tiles[i].TabIndex=i;
-   tiles[i].SetBounds(i%Columns*tileSide,i/Columns*tileSide,tileSide,tileSide);
+   tiles[i].SetBounds(i%columns*tileSide,i/columns*tileSide,tileSide,tileSide);
   }
   SetOffset(offset);
  }
@@ -370,6 +417,12 @@ sealed class QuickPresetTile:Button {
  PresetFrames preview;
  byte[] liveFrame;
  bool hover,selected,active,dropTarget,suppressClick;
+ internal bool OpensPicker {get;set;}
+ internal void ShowFrame(byte[] frame){
+  if(ReferenceEquals(liveFrame,frame))return;
+  liveFrame=frame;
+  Invalidate();
+ }
  public LightingPreset Preset {get;private set;}
  public QuickPresetTile() {
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
@@ -390,7 +443,8 @@ sealed class QuickPresetTile:Button {
  protected override void OnKeyDown(KeyEventArgs e){suppressClick=false;base.OnKeyDown(e);}
  protected override void OnClick(EventArgs e){if(!suppressClick)base.OnClick(e);}
  public void Animate(double seconds,int? speed,byte[] frame){
-  if(!preview.Animated)return;
+  if(preview==null)return;
+  if(!preview.Animated){ShowFrame(frame);return;}
   liveFrame=frame;
   if(Preset.SoftwareWave)phase+=(seconds-time)*WaveRenderer.PhasePerSecond(speed??Preset.SavedWave.Speed);
   time=seconds;
@@ -401,7 +455,7 @@ sealed class QuickPresetTile:Button {
  protected override void OnPaint(PaintEventArgs e) {
   var g=e.Graphics;
   g.Clear(StudioTheme.Background);
-  if(Preset==null || Width<12)return;
+  if((Preset==null&&!OpensPicker)||Width<12)return;
   g.SmoothingMode=SmoothingMode.AntiAlias;
   float side=Math.Min(Width,Height)-2*CardInset;
   if(side<12)return;
@@ -420,10 +474,16 @@ sealed class QuickPresetTile:Button {
    var inset=card;inset.Inflate(-3,-3);
    Drawing.Border(g,inset,6,StudioTheme.Draft,1);
   }
-  byte[] frame=liveFrame??preview.FrameAtPhase(time,phase);
+  if(OpensPicker){
+   using(var pen=new Pen(Focused?StudioTheme.Accent:StudioTheme.Secondary,1.5f)){
+    float cx=card.Right-10,cy=card.Top+8;
+    g.DrawLines(pen,new[]{new PointF(cx-3,cy-1),new PointF(cx,cy+2),new PointF(cx+3,cy-1)});
+   }
+  }
+  byte[] frame=liveFrame??(preview==null?null:preview.FrameAtPhase(time,phase));
   float grid=side*.69f, spacing=grid/4, key=spacing*.70f, start=(side-grid)/2+(spacing-key)/2;
   for(int i=0;i<16;i++){
-   Color color=Color.FromArgb(frame[i*3],frame[i*3+1],frame[i*3+2]);
+   Color color=frame==null?Color.Black:Color.FromArgb(frame[i*3],frame[i*3+1],frame[i*3+2]);
    var keyRect=new RectangleF(left+start+i%4*spacing,top+start+i/4*spacing,key,key);
    int intensity=Math.Max(color.R,Math.Max(color.G,color.B));
    if(intensity>10){

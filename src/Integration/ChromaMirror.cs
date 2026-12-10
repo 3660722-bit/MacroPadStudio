@@ -14,12 +14,14 @@ sealed class ChromaMirror {
  static readonly Uri Api=new Uri("http://localhost:54235/razer/chromasdk");
  readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=4096};
  readonly CancellationTokenSource stop=new CancellationTokenSource();
- readonly Func<byte[]> confirmedFrame;
+ readonly Func<ChromaFrame> confirmedFrame;
  readonly Task worker;
+ readonly Func<KeyboardLayout> keyboardLayout;
  volatile string status=L10n.T("Подключаюсь к Razer Chroma…");
 
- internal ChromaMirror(Func<byte[]> confirmedFrame){
+ internal ChromaMirror(Func<ChromaFrame> confirmedFrame,Func<KeyboardLayout> keyboardLayout=null){
   this.confirmedFrame=confirmedFrame;
+  this.keyboardLayout=keyboardLayout??(()=>KeyboardLayout.Full);
   worker=Task.Run((Func<Task>)Run);
  }
  internal string Status {get{return status;}}
@@ -31,28 +33,50 @@ sealed class ChromaMirror {
 
  async Task Run(){
   Uri session=null;
-  byte[] previous=null;
+  ChromaFrame previous=null;
+  KeyboardLayout lastLayout=KeyboardLayout.Full;
+  bool retryFrame=false,extendedKeyboard=true;
+  var lastSend=Stopwatch.StartNew();
   var lastHeartbeat=Stopwatch.StartNew();
   try{
    while(!stop.IsCancellationRequested){
-    int delay=100;
+    var iteration=Stopwatch.StartNew();
+    int delay=40;
     try{
      var frame=confirmedFrame();
      if(frame==null){
       if(session!=null){Release(session);session=null;}
       previous=null;
-      status=L10n.T("Ожидаю программный эффект на паде");
+      status=L10n.T("Ожидаю эффект, доступный для синхронизации");
      }else{
       if(session==null){
        session=Connect();
+       extendedKeyboard=true;
        lastHeartbeat.Restart();
       }
-      if(previous==null||!previous.SequenceEqual(frame)){
-       int mouse=Result(Request("PUT",PathOf(session,"mouse"),new{effect="CHROMA_STATIC",param=new{color=MouseColor(frame)}}));
-       int keyboard=Result(Request("PUT",PathOf(session,"keyboard"),new{effect="CHROMA_CUSTOM",param=KeyboardColors(frame)}));
-       status=mouse==0||keyboard==0?L10n.T("Chroma принимает кадры · мышь ")+(mouse==0?"✓":L10n.T("код ")+mouse)+L10n.T(" · клавиатура ")+(keyboard==0?"✓":L10n.T("код ")+keyboard)
-        :L10n.T("Chroma отклонила кадр · мышь ")+mouse+L10n.T(" · клавиатура ")+keyboard;
+      var layout=keyboardLayout();
+      if(layout!=lastLayout||!frame.Matches(previous)||retryFrame&&lastSend.ElapsedMilliseconds>=1000){
+       var key=ChromaLayout.Keyboard(frame,layout);
+       int keyboard;
+       if(extendedKeyboard){
+        var overrides=key.Select(row=>row.Select(value=>0x01000000|value).ToArray()).ToArray();
+        keyboard=Send(session,"keyboard","CHROMA_CUSTOM2",new{color=ChromaLayout.KeyboardUnderglow(frame,layout),key=overrides});
+        if(keyboard==50||keyboard==87){
+         extendedKeyboard=false;
+         keyboard=Send(session,"keyboard","CHROMA_CUSTOM",key);
+        }
+       }else keyboard=Send(session,"keyboard","CHROMA_CUSTOM",key);
+       int mouse=Send(session,"mouse","CHROMA_CUSTOM2",ChromaLayout.Mouse(frame));
+       if(mouse==50)mouse=Send(session,"mouse","CHROMA_STATIC",new{color=ChromaLayout.MouseFallback(frame)});
+       int headset=Send(session,"headset","CHROMA_CUSTOM",ChromaLayout.Headset(frame));
+       if(headset==50)headset=Send(session,"headset","CHROMA_STATIC",new{color=ChromaLayout.Headset(frame)[2]});
+       retryFrame=keyboard!=0||mouse!=0||headset!=0;
+       lastSend.Restart();
+       status=(keyboard==0||mouse==0||headset==0?L10n.T("Chroma принимает кадры"):L10n.T("Chroma отклонила кадр"))
+        +L10n.T(" · клавиатура ")+EffectStatus(keyboard)+L10n.T(" · мышь ")+EffectStatus(mouse)
+        +L10n.T(" · наушники ")+EffectStatus(headset);
        previous=frame;
+       lastLayout=layout;
       }
       if(lastHeartbeat.ElapsedMilliseconds>=1000){
        var heartbeat=Request("PUT",PathOf(session,"heartbeat"),null);
@@ -67,7 +91,7 @@ sealed class ChromaMirror {
      status=L10n.T("Связь с Chroma прервана · ")+error.Message;
      delay=2500;
     }
-    await Task.Delay(delay,stop.Token).ConfigureAwait(false);
+    await Task.Delay(Math.Max(1,delay-(int)iteration.ElapsedMilliseconds),stop.Token).ConfigureAwait(false);
    }
   }catch(OperationCanceledException){} 
   finally{if(session!=null)Release(session);}
@@ -76,7 +100,7 @@ sealed class ChromaMirror {
  Uri Connect(){
   var result=Request("POST",Api,new{
    title="MacroPad Studio",description="Mirror the SDCX lighting animation",
-   author=new{name="MacroPad Studio",contact="MacroPad Studio (local application)"},device_supported=new[]{"mouse","keyboard"},category="application"
+   author=new{name="MacroPad Studio",contact="MacroPad Studio (local application)"},device_supported=new[]{"keyboard","mouse","headset"},category="application"
   });
   object raw;
   if(!result.TryGetValue("uri",out raw)){
@@ -130,28 +154,15 @@ sealed class ChromaMirror {
    }
   }
  }
+ int Send(Uri session,string device,string effect,object param){
+  return Result(Request("PUT",PathOf(session,device),new{effect=effect,param=param}));
+ }
+ static string EffectStatus(int result){return result==0?"✓":L10n.T("код ")+result;}
  static int Result(Dictionary<string,object> result){
   object value;
   if(!result.TryGetValue("result",out value)||!(value is int))throw new IOException(L10n.T("Chroma не вернула код эффекта."));
   return (int)value;
  }
 
- internal static int[][] KeyboardColors(byte[] frame){
-  return Enumerable.Range(0,6).Select(row=>Enumerable.Range(0,22)
-   .Select(column=>ColorAt(frame,4*(row*4/6)+column*4/22)).ToArray()).ToArray();
- }
- internal static int MouseColor(byte[] frame){
-  int weightSum=0,red=0,green=0,blue=0;
-  for(int i=0;i<frame.Length;i+=3){
-   int weight=Math.Max(frame[i],Math.Max(frame[i+1],frame[i+2]));
-   weightSum+=weight;
-   red+=frame[i]*weight;
-   green+=frame[i+1]*weight;
-   blue+=frame[i+2]*weight;
-  }
-  return weightSum==0?0:Pack(red/weightSum,green/weightSum,blue/weightSum);
- }
- static int ColorAt(byte[] frame,int pixel){return Pack(frame[pixel*3],frame[pixel*3+1],frame[pixel*3+2]);}
- static int Pack(int red,int green,int blue){return red|(green<<8)|(blue<<16);}
 }
 }

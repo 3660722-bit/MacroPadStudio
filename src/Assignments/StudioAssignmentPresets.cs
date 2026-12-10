@@ -71,7 +71,7 @@ sealed partial class StudioForm {
   if(StudioDialogs.Show(this,prompt,title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
   await Run(async()=>{
    await editor.ApplyKeys(changes.ToDictionary(pair=>int.Parse(pair.Key),pair=>pair.Value));
-   foreach(string wire in changes.Keys)drafts.Websites.Remove(wire);
+   foreach(string wire in changes.Keys){drafts.Websites.Remove(wire);drafts.SceneKeys.Remove(wire);}
    FinishAssignmentChanges(preset.Name);
   },L10n.T("Восстанавливаю исходные назначения пресета…"),keepPagePainted:true);
  }
@@ -96,10 +96,11 @@ sealed partial class StudioForm {
   }catch(Exception error){Error(error);}
  }
 
- void StageAssignmentChanges(string name,Dictionary<string,Assignment> changes,Dictionary<string,string> descriptions){
+ void StageAssignmentChanges(string name,Dictionary<string,Assignment> changes,Dictionary<string,string> descriptions,string executable=null){
   if(drafts.AssignmentPresetName==null)drafts.BeforeAssignmentPreset=new Dictionary<string,Assignment>(drafts.Assignments);
   drafts.Assignments=changes;
   drafts.AssignmentPresetName=name;
+  drafts.PendingLayoutExecutable=executable;
   drafts.PendingSheetDescriptions=descriptions;
   drafts.Save();
   UpdateDraftBadge();
@@ -116,6 +117,7 @@ sealed partial class StudioForm {
    drafts.Assignments=drafts.BeforeAssignmentPreset??new Dictionary<string,Assignment>();
    drafts.BeforeAssignmentPreset=null;
    drafts.AssignmentPresetName=null;
+   drafts.PendingLayoutExecutable=null;
    drafts.PendingSheetDescriptions=null;
    drafts.Save();
    UpdateDraftBadge();
@@ -128,6 +130,7 @@ sealed partial class StudioForm {
 
  async Task ApplyAssignmentPreset(){
   if(busy||drafts==null||editor.Snapshot==null||topology==null||drafts.AssignmentPresetName==null)return;
+  if(assignmentListShown&&saveProcess.Enabled&&!SaveProcessBinding())return;
   var name=drafts.AssignmentPresetName;
   var changes=drafts.Assignments.ToDictionary(pair=>int.Parse(pair.Key),pair=>pair.Value);
   if(changes.Count==0){
@@ -142,13 +145,16 @@ sealed partial class StudioForm {
   if(StudioDialogs.Show(this,prompt,L10n.T("Запись раскладки"),MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
   await Run(async()=>{
    await editor.ApplyKeys(changes);
-   foreach(int wire in changes.Keys)drafts.Websites.Remove(wire.ToString());
+   foreach(int wire in changes.Keys){drafts.Websites.Remove(wire.ToString());drafts.SceneKeys.Remove(wire.ToString());}
    FinishAssignmentChanges(name);
   },L10n.T("Записываю раскладку «")+L10n.Caption(name)+L10n.T("»…"),keepPagePainted:true);
  }
 
  void FinishAssignmentChanges(string applied){
+  bool staged=drafts.AssignmentPresetName!=null;
+  if(staged)drafts.LayoutExecutable=drafts.ProcessBinding(true);
   if(applied!=null&&drafts.PendingSheetDescriptions==null)drafts.AppliedAssignmentPreset=applied;
+  drafts.PendingLayoutExecutable=null;
   if(drafts.PendingSheetDescriptions!=null)foreach(var description in drafts.PendingSheetDescriptions){
    if(description.Value.Length==0)drafts.AssignmentNotes.Remove(description.Key);
    else drafts.AssignmentNotes[description.Key]=description.Value;
@@ -193,6 +199,8 @@ sealed partial class StudioForm {
  }
 
  string AssignmentListAction(int physical){
+  var binding=HasAssignmentDraft(physical)?null:PadSceneAt(PhysicalWire(physical));
+  if(binding!=null)return L10n.T("Схема подсветки")+" · "+L10n.Caption(binding.Preset);
   return HumanAction(DisplayedAssignment(physical));
  }
 

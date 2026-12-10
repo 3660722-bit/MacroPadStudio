@@ -127,7 +127,7 @@ static class PixelFigureEffects {
    case WavePattern.PixelFrog:poses=Frog;stride=.51;break;
    case WavePattern.PixelPortal:poses=Portal;stride=.56;break;
    case WavePattern.PixelDice:poses=Dice;stride=.58;break;
-   default:throw new InvalidOperationException("Неизвестная пиксельная фигура");
+   default:throw new InvalidOperationException(L10n.T("Неизвестная пиксельная фигура"));
   }
   double position=PosePosition(phase,stride,poses.Length);
   int slot=(int)position;
@@ -159,7 +159,7 @@ static class PixelFigureEffects {
    case WavePattern.PixelFrog:return row==0?2:row==2?1:0;
    case WavePattern.PixelPortal:return row>0&&row<3&&col>0&&col<3?2:phase*.22+(row+col)*.26;
    case WavePattern.PixelDice:return .55+.45*Math.Sin(phase*.68);
-   default:throw new InvalidOperationException("Неизвестная пиксельная фигура");
+   default:throw new InvalidOperationException(L10n.T("Неизвестная пиксельная фигура"));
   }
  }
 

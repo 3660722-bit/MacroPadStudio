@@ -1,13 +1,21 @@
-# MacroPad Studio 0.1.0 Beta 7
+# MacroPad Studio 0.1.0 Beta 8
 
 MacroPad Studio configures key assignments, macros and RGB lighting on the SDCX D18A USB macro pad on Windows 11 x64. It supports 16 keys, two knobs and two large dials. Each knob and dial supports a press and rotation in either direction.
 
-## Getting started
+## What's new in Beta 8
 
-1. Exit any running copy of MacroPad Studio. Extract the full archive and run `MacroPadStudio.exe`. Keep `MacroPadStudio.exe.config` beside the executable for per-monitor display scaling.
-2. Connect one SDCX D18A pad with USB ID `0817:D18A`. Studio reads the active profile using the standard Windows HID driver.
-3. Choose **Assignments → Import / Export → Create backup** before editing. Studio backs up all six profiles and restores the original active profile.
-4. Use **Menu → Language / Язык** to switch between English and Russian. Studio restarts and remembers the choice.
+- On **Assignments**, click the thumbnail below the pad to change the current profile’s lighting. The picker shows four columns and six rows. Use the mouse wheel to browse presets.
+- Auto switches the layout when you hover over an application window. Profile 1 sets the shared scene. Profiles 2–6 can change the pad’s lighting. Each layout supplies the associated application.
+- On **Integration**, choose a scene for compatible Razer devices and the built-in Lenovo Legion keyboard. Bind scenes to a pad control or a PC keyboard shortcut.
+- Corrected 141 English action labels and fixed untranslated editor messages.
+
+## Update from Beta 7
+
+1. Exit Studio from its menu. Extract the update ZIP and run `Update-MacroPadStudio.exe`. If prompted, select `MacroPadStudio.exe` from the official portable Beta 7. For a first installation, extract [Beta 7](https://github.com/3660722-bit/MacroPadStudio/releases/tag/v0.1.0-beta.7) first.
+2. Open the updated `MacroPadStudio.exe` in its original folder. The updater leaves a backup of Beta 7 with a `.bak` extension alongside it.
+3. Connect one SDCX D18A pad with USB ID `0817:D18A`. Studio reads the active profile using the standard Windows HID driver.
+4. Choose **Assignments → Import / Export → Create backup** before editing. Studio backs up all six profiles and restores the original active profile.
+5. Use **Menu → Language / Язык** to switch between English and Russian. Studio restarts and remembers the choice.
 
 ## Assignments and macros
 
@@ -21,7 +29,7 @@ On **Macros**, record a sequence or add individual events, review it, save it to
 
 The **Preset** selector displays the original layout. **Reset** restores that layout after you confirm the write.
 
-**Auto** sits after profile 6 and toggles automatic switching. Choose **Configure** to assign profiles to applications and set the fallback profile for other windows. Selecting a profile manually pauses Auto. Applying a lighting preset saves it on this computer for the current profile. Studio restores that lighting on a manual or automatic profile change. The D18A firmware stores profile changes in the controller's persistent memory.
+Use profile 1 for the layout and lighting you want in other windows. Assign application layouts to profiles 2–6 and write those layouts to the pad. Click **Auto** after profile 6. Hover over an application window to switch the pad to its profile while the other devices keep playing the scene from profile 1. To edit the process binding, open **Assignments → List**. Selecting a profile manually pauses Auto.
 
 To assign a link, select a key, choose **Open website**, and enter an HTTP or HTTPS address. Studio opens the link in your default browser while running in the window or tray. The URL is stored on this computer. **Test website** opens it immediately, and **Save website** updates the chosen key. The Windows startup checkbox is next to **Import / Export** in **Assignments**.
 
@@ -29,13 +37,17 @@ To assign a link, select a key, choose **Open website**, and enter an HTTP or HT
 
 The gallery shows six animated previews per row. Select a lighting preset to apply it. Software effects have a ten-step speed slider and keep playing while Studio runs, including when minimized to the tray. Inactive keys can go fully dark in software effects with no configured background.
 
-To mirror a software effect to compatible Razer devices, choose **Integration → Enable Chroma sync**. Chroma SDK must be running with Chroma Apps enabled. [Chroma SDK documentation](https://assets.razerzone.com/dev_portal/REST/html/index.html)
+In **Integration → Shared lighting scene**, choose a scene to play on the enabled devices. Compatible Razer and Lenovo Legion keyboards play animations designed for their layouts. You can start a scene with the pad disconnected.
+
+Open **Device settings** to choose the participating devices and the Razer keyboard layout. Razer requires a running Chroma SDK with Chroma Apps enabled in Synapse. Use **Lighting shortcuts…** to bind a scene to a pad key or a PC keyboard shortcut. [Chroma SDK documentation](https://assets.razerzone.com/dev_portal/REST/html/index.html)
 
 ## Compatibility and builds
 
 Editing requires the verified D18A v100 firmware layout with six profiles and one layer. Other recognized layouts may be available for reading. The release contains no drivers or firmware.
 
 Beta data is stored in `%LOCALAPPDATA%\MacroPadStudio.Beta`. Backups and drafts are associated with each device. Please include the firmware version, whether you use a USB hub and steps to reproduce when reporting a problem.
+
+For builds from downloaded source archives, extract the Beta 8 source archive over the Beta 7 sources. A Git checkout of the Beta 8 tag is self-contained.
 
 Build on Windows with .NET Framework 4.8 by running `.\build.ps1 -PublicBeta`. See `THIRD-PARTY-LICENSE.txt` for notices.
 

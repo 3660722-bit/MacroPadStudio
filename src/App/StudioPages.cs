@@ -12,7 +12,6 @@ sealed partial class StudioForm {
  readonly List<StudioButton> profileButtons=new List<StudioButton>();
  readonly StudioToolTip autoProfileTip=new StudioToolTip();
  StudioButton autoProfileButton;
- Button autoProfileSettingsButton;
  ToolStripMenuItem backupStatus;
  string ArchiveSummary(){try{string path=DeviceEditor.Archive(editor.Snapshot.Serial);DateTime date;string stamp=Path.GetFileName(path);if(!DateTime.TryParseExact(stamp,"yyyyMMdd-HHmmss-fff",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out date))date=Directory.GetCreationTime(path);return L10n.T("6 профилей защищены · копия от ")+date.ToString("dd.MM.yyyy HH:mm");}catch{return L10n.T("Резервная копия недоступна");}}
  Panel InfoCard(string title,string text,int height){var panel=new StudioNeonCard{Height=height,Width=800,Padding=new Padding(16),Margin=new Padding(0,0,0,16)};var heading=new Label{Text=title,Dock=DockStyle.Top,Height=32,Tag="neon-heading",Font=new Font("Segoe UI",12,FontStyle.Bold)};var body=new Label{Text=text,Dock=DockStyle.Fill,Font=new Font("Segoe UI",10)};panel.Controls.Add(body);panel.Controls.Add(heading);return panel;}
@@ -21,8 +20,8 @@ sealed partial class StudioForm {
   var bar=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=11,RowCount=1,Margin=new Padding(0,0,0,8)};
   bar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));
-  for(int i=0;i<6;i++)bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,43));
-  bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,175));
+  for(int i=0;i<6;i++)bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,i==0?82:43));
+  bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,65));
   bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,101));
   bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,270));
   bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -30,7 +29,7 @@ sealed partial class StudioForm {
   bar.Controls.Add(title,0,0);
   for(int i=0;i<6;i++){
    int index=i;
-   var button=(StudioButton)Btn((i+1).ToString(),async delegate{await SelectProfile(index);});
+   var button=(StudioButton)Btn(i==0?L10n.T("1 · База"):(i+1).ToString(),async delegate{await SelectProfile(index);});
    button.AccessibleName=L10n.T("Профиль ")+(i+1);
    button.AutoSize=false;
    button.Dock=DockStyle.Fill;
@@ -38,30 +37,13 @@ sealed partial class StudioForm {
    profileButtons.Add(button);
    bar.Controls.Add(button,i+1,0);
   }
-  var autoGroup=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
-   Padding=new Padding(4),Margin=new Padding(0,15,6,0)};
-  autoGroup.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,58));
-  autoGroup.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-  autoGroup.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  autoGroup.Paint+=delegate(object sender,PaintEventArgs e){
-   if(autoGroup.Width<12||autoGroup.Height<12)return;
-   e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-   Drawing.Border(e.Graphics,new RectangleF(.5f,.5f,autoGroup.Width-1,autoGroup.Height-1),8,StudioNeon.Outline,1);
-  };
-  bar.Controls.Add(autoGroup,autoColumn,0);
   autoProfileButton=(StudioButton)Btn("Auto",delegate{ToggleAutoProfile();});
   autoProfileButton.AutoSize=false;
   autoProfileButton.Dock=DockStyle.Fill;
-  autoProfileButton.Margin=new Padding(0,0,4,0);
+  autoProfileButton.Margin=new Padding(0,15,0,0);
   autoProfileTip.Track(autoProfileButton);
   autoProfileButton.Disposed+=delegate{autoProfileTip.Dispose();};
-  autoGroup.Controls.Add(autoProfileButton,0,0);
-  autoProfileSettingsButton=Btn(L10n.T("Настроить"),delegate{EditAutoProfiles();});
-  autoProfileSettingsButton.AccessibleName=L10n.T("Настроить автовыбор");
-  autoProfileSettingsButton.AutoSize=false;
-  autoProfileSettingsButton.Dock=DockStyle.Fill;
-  autoProfileSettingsButton.Margin=Padding.Empty;
-  autoGroup.Controls.Add(autoProfileSettingsButton,1,0);
+  bar.Controls.Add(autoProfileButton,autoColumn,0);
   UpdateAutoProfileButton();
   assignmentViewButton=Btn(L10n.T("Список"),delegate{ToggleAssignmentList();});
   assignmentViewButton.AccessibleName=L10n.T("Показать все назначения");
@@ -97,7 +79,9 @@ sealed partial class StudioForm {
     drafts.PresetBaseRgb=null;
     drafts.Rgb.Clear();
     drafts.Websites.Clear();
+    drafts.SceneKeys.Clear();
     drafts.AppliedAssignmentPreset=null;
+    drafts.LayoutExecutable=null;
     drafts.Save();
     RefreshAll();
    },L10n.T("Восстанавливаю профиль с проверкой…"));
@@ -138,7 +122,7 @@ sealed partial class StudioForm {
   var selectedLighting=ProfileLightingFor(index);
   if(editor.Snapshot.Profile==index&&ProfileLightingMatches(selectedLighting))return;
   var savedLight=selectedLighting.ProfileLight;
-  var light=savedLight!=null&&savedLight[2]!=5&&!NativeProfileLightingMatches(selectedLighting)?savedLight:null;
+  var light=savedLight!=null&&savedLight[2]!=5?savedLight:null;
   long observedAt=automatic?autoProfileFocus.FirstSeenAt:0;
   Action confirmed=null,lightConfirmed=null;
   Func<bool> stillRequested=null;
@@ -151,16 +135,25 @@ sealed partial class StudioForm {
     autoProfileFocus.Reset();
     return;
    }
-   if(!await editor.SwitchProfile(index,light,stillRequested,confirmed,lightConfirmed)){
+   // Per-key native lighting goes through the normal table restoration path.
+   var next=selectedLighting.LastWave!=null&&(savedLight==null||savedLight[2]!=5)&&topology!=null
+    ?new SoftwareWave(editor,selectedLighting.LastWave,topology.WireForPhysical.Take(16).ToArray()):null;
+   bool switched;
+   try{switched=await editor.SwitchProfile(index,next==null?light:savedLight,stillRequested,confirmed,lightConfirmed,next);}
+   catch{if(next!=null&&next.NeedsRestore)recoveryWave=next;throw;}
+   if(!switched){
     autoProfileFocus.Reset();
     return;
    }
-   await RestoreProfileLighting(selectedLighting);
+   if(next!=null){
+    softwareWave=next;
+    if(automatic)Log("AUTO PROFILE FRAME slot="+(index+1)+" observed_ms="+(focusClock.ElapsedMilliseconds-observedAt));
+   }else await RestoreProfileLighting(selectedLighting);
    assignMacroPending=-1;
    RefreshAll();
    if(automatic)Log("AUTO PROFILE READY slot="+(index+1)+" observed_ms="+(focusClock.ElapsedMilliseconds-observedAt));
   },L10n.T(automatic?"Автопрофиль · открываю профиль ":"Открываю профиль ")+(index+1)+"…",
-   keepPagePainted:true,showError:!automatic,pauseAutoProfileOnError:automatic);
+   keepPagePainted:true,showError:!automatic,pauseAutoProfileOnError:automatic,quickProfileStop:true);
  }
  void UpdateProfileCards(){
   UpdateAutoProfileButton();
@@ -171,6 +164,11 @@ sealed partial class StudioForm {
    profileButtons[i].AccessibleDescription=active?L10n.T("Текущий профиль"):L10n.T("Профиль в памяти пада");
   }
  }
- void BuildIntegration(){var page=Page(L10n.T("Интеграция"));var stack=Stack(page);stack.Padding=Padding.Empty;var sync=InfoCard("Lenovo Legion Space",L10n.T("Подсветка SDCX настраивается в MacroPad Studio отдельно от подсветки устройств Lenovo."),100);stack.Controls.Add(sync);AddChromaControls(stack);var tools=new FlowLayoutPanel{Height=56,Width=800,WrapContents=true,Margin=new Padding(0,0,0,16)};tools.Controls.Add(Btn(L10n.T("Настройки подсветки Windows"),delegate{System.Diagnostics.Process.Start("ms-settings:personalization-lighting");}));string razer="C:\\Program Files\\Razer\\RazerAppEngine\\RazerAppEngine.exe";var openRazer=Btn(L10n.T("Открыть Razer"),delegate{if(File.Exists(razer))System.Diagnostics.Process.Start(razer);else StudioDialogs.Show(this,L10n.T("Приложение Razer не найдено."));});openRazer.Enabled=File.Exists(razer);tools.Controls.Add(openRazer);stack.Controls.Add(tools);stack.Controls.Add(TextLabel(L10n.T("Откройте приложение производителя для его собственных настроек."),760));stack.SizeChanged+=delegate{foreach(Control c in stack.Controls)c.Width=Math.Max(300,stack.ClientSize.Width-24);};}
+ void BuildIntegration(){
+  var page=Page(L10n.T("Интеграция"));
+  var stack=Stack(page);
+  stack.Padding=new Padding(0,8,0,8);
+  AddChromaControls(stack);
+ }
 }
 }

@@ -31,13 +31,19 @@ sealed partial class StudioForm {
   cycleVirtualKey=vk;
   cycleBindingsReady=true;
  }
- protected override void OnHandleDestroyed(EventArgs e){StopWebsiteInput();StopConnectionNotifications();UnbindCycleKeys();base.OnHandleDestroyed(e);}
+ protected override void OnHandleDestroyed(EventArgs e){StopWebsiteInput();StopConnectionNotifications();UnbindKeyboardScenes();UnbindCycleKeys();base.OnHandleDestroyed(e);}
  protected override void WndProc(ref Message m){
   ObserveConnectionChange(m);
   ObserveDisplayPower(m);
   if(m.Msg==0xff&&websiteInput!=null)websiteInput.Process(m.LParam);
   if(m.Msg==0x312){
    int id=m.WParam.ToInt32();
+   if(shortcutDialog!=null&&shortcutDialog.Listening){
+    int data=unchecked((int)m.LParam.ToInt64());
+    shortcutDialog.Captured((data>>16)&255,data&0xffff);
+    return;
+   }
+   if(ProcessKeyboardScene(id))return;
    if(id>=CycleNext&&id<=CyclePcPrevious){
     if(!IsDisposed&&!Disposing)BeginInvoke((Action)(async delegate{
      try{await CycleLighting(id==CyclePrevious||id==CyclePcPrevious?-1:1);}catch(Exception e){Log(e.ToString());}
@@ -51,8 +57,8 @@ sealed partial class StudioForm {
   if(busy||exit||waitingForController||editor.Snapshot==null||OwnedForms.Any(f=>f.Visible))return;
   var list=quickPresets.CyclePresets();
   if(list.Length==0)return;
-  int next=PresetCycleSettings.NextIndex(list.Select(p=>p.Name).ToArray(),quickPresets.ActiveName,direction);
-  await ApplyPreset(list[next]);
+  int next=PresetCycleSettings.NextIndex(list.Select(p=>p.Name).ToArray(),separateEnvironment?OutputSceneName():quickPresets.ActiveName,direction);
+  await ApplySceneChoice(list[next]);
  }
 }
 }

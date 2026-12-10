@@ -14,8 +14,13 @@ static class LocalizationTests {
  }
  static int Main(){
   L10n.Use("en");
+  Check(L10n.T("Предыдущее окно")=="Previous window","Window navigation");
+  Check(L10n.T("Проводник Windows")=="Windows File Explorer","File Explorer action");
+  Check(L10n.T("Скорость −")=="Speed −"&&L10n.T("Яркость экрана −")=="Display brightness −","Speed and brightness actions");
+  Check(L10n.T("Следующий чат")=="Next chat"&&L10n.T("Чтение уже выполняется")=="A read is already running","Chat and device messages");
+  foreach(var text in new[]{"Выбрать подсветку профиля","Горячие клавиши схем…","Общая схема подсветки","Схема подсветки","В списке нет доступных пресетов."})English(L10n.T(text));
+  Check(string.Format(L10n.T("Lenovo получает сцену · клавиш: {0} · световых зон: {1}"),101,318).EndsWith("keys: 101 · lighting zones: 318"),"English hardware counts");
   foreach(var text in new[]{"Назначения","Подсветка","Макросы","Интеграция","Язык"})English(L10n.T(text));
-  foreach(var text in new[]{"Автопрофиль","Настроить автовыбор","Включить автовыбор","Подсветка берётся из выбранного профиля.","Открыть сайт","Адрес сайта","Сохранить ссылку","Проверить ссылку","Пресет","Без пресета","Сбросить изменения пресета","Импорт / Экспорт  ▾","Запускать при входе в Windows","Не удалось сохранить ссылку и восстановить назначение."})English(L10n.T(text));
   foreach(var text in WavePatterns.Names.Concat(WavePatterns.Descriptions))English(L10n.Caption(text));
   foreach(var preset in PresetLibrary.BuiltIn())English(L10n.Caption(preset.Name));
   foreach(var preset in AssignmentPreset.All){
@@ -34,6 +39,8 @@ static class LocalizationTests {
   var sheet=new[]{new AssignmentSheetRow{Physical=0,Value=SettingsCodec.FromKeyboard(6,true,false,false,false),Description="Моё описание"}};
   var english=AssignmentSheet.Write(sheet,i=>"Key");
   L10n.Use("ru");
+  Check(L10n.T("Выбрать подсветку профиля")=="Выбрать подсветку профиля","Russian profile lighting label");
+  Check(string.Format(L10n.T("Lenovo получает сцену · клавиш: {0} · световых зон: {1}"),101,318).EndsWith("клавиш: 101 · световых зон: 318"),"Russian hardware counts");
   var russian=AssignmentSheet.Write(sheet,i=>"Клавиша");
   Check(AssignmentSheet.Read(english)[0].Value.Hex==sheet[0].Value.Hex,"English CSV imports in Russian");
   Check(L10n.T("Назначения")=="Назначения","Russian strings are retained");

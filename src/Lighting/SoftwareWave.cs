@@ -48,8 +48,10 @@ public static class WaveRenderer {
 public sealed class SoftwareWave {
  readonly DeviceEditor editor;volatile WaveConfig config,displayedConfig;readonly int[] wires;DeviceSnapshot original,custom;
  Hid.RgbFrameWriter writer;Semaphore gate;CancellationTokenSource cancel;Task loop;readonly Stopwatch watch=new Stopwatch();
+ readonly CancellationTokenSource frameWait=new CancellationTokenSource();
+ volatile bool draining;
  long lastConfirmedFrame;
- volatile byte[] lastFrame;readonly TaskCompletionSource<bool> firstFrame=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);string folder;volatile Exception failure;volatile string devicePath;volatile bool deviceRemoved;public int Frames {get;private set;}
+ volatile ChromaFrame lastFrame;readonly TaskCompletionSource<bool> firstFrame=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);string folder;volatile Exception failure;volatile string devicePath;volatile bool deviceRemoved;public int Frames {get;private set;}
  internal bool FrameOverdue {get{return WaveRestartPolicy.FrameOverdue(Interlocked.Read(ref lastConfirmedFrame),Stopwatch.GetTimestamp());}}
  internal async Task<bool> ConfirmNextFrame(){
   long previous=Interlocked.Read(ref lastConfirmedFrame);
@@ -60,8 +62,9 @@ public sealed class SoftwareWave {
   }
   return false;
  }
+ internal ChromaFrame LastChromaFrame {get{return lastFrame;}}
  public bool Running {get{return loop!=null&&!loop.IsCompleted;}}public WaveConfig Config {get{return config.Copy();}}
- internal Task<bool> FirstFrame {get{return firstFrame.Task;}} public byte[] LastFrame {get{var f=lastFrame;return f==null?null:f.ToArray();}}public Exception Failure {get{return failure;}}
+ internal Task<bool> FirstFrame {get{return firstFrame.Task;}} public byte[] LastFrame {get{var f=lastFrame;return f==null?null:f.Pixels.ToArray();}}public Exception Failure {get{return failure;}}
  public void UpdateConfig(WaveConfig settings){if(settings==null)throw new ArgumentNullException("settings");settings.Validate();if(!Running||failure!=null)throw new InvalidOperationException(L10n.T("Анимация сейчас не работает"));config=settings.Copy();}
  internal async Task UpdateConfigVerified(WaveConfig settings){
   UpdateConfig(settings);
@@ -74,7 +77,79 @@ public sealed class SoftwareWave {
   }
  }
  public SoftwareWave(DeviceEditor deviceEditor,WaveConfig settings,int[] physicalWires){settings.Validate();if(physicalWires==null||physicalWires.Length!=16||physicalWires.Distinct().Count()!=16||physicalWires.Any(x=>x<0||x>=16))throw new InvalidOperationException(L10n.T("Нужна проверенная карта 16 клавиш"));editor=deviceEditor;config=settings.Copy();wires=physicalWires.ToArray();}
- public async Task Start(){if(loop!=null)throw new InvalidOperationException(L10n.T("Волна уже запускалась"));await editor.Load(editor.Snapshot==null?null:editor.Snapshot.Serial);original=editor.Snapshot;folder=Path.Combine(DeviceIdentity.DirectoryFor(original.Serial,"SoftwareWave"),DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));Backups.Save(original,folder);File.WriteAllText(Path.Combine(folder,"state.txt"),"PREPARED");var light=original.Light.ToArray();light[2]=5;light[3]=4;light[6]=0;await editor.ApplyLight(light);custom=editor.Snapshot;Exception startError=null;try{gate=new Semaphore(1,1,"Local\\MacroPadStudioRead");if(!gate.WaitOne(0)){gate.Dispose();gate=null;throw new IOException(L10n.T("Устройство занято"));}var device=Backups.Device(original.Serial);var current=await Backups.Read(device);CompareExceptRgb(custom,current);if(!custom.Rgb.SequenceEqual(current.Rgb))throw new IOException(L10n.T("Цвета изменены другой программой"));devicePath=device.Path;writer=await Hid.OpenRgbFrames(device,custom);cancel=new CancellationTokenSource();File.WriteAllText(Path.Combine(folder,"state.txt"),"RUNNING RAM32 COUNTERED; RGB flash unchanged during frames; per-frame runtime checks; stop restores original effect");watch.Start();Interlocked.Exchange(ref lastConfirmedFrame,Stopwatch.GetTimestamp());loop=Task.Run((Func<Task>)RenderLoop);}catch(Exception e){startError=e;}if(startError!=null){if(gate!=null){if(cancel==null)cancel=new CancellationTokenSource();await Stop();}throw startError;}}
+ public async Task Start(){
+  if(loop!=null)throw new InvalidOperationException(L10n.T("Волна уже запускалась"));
+  if(editor.Snapshot==null||!editor.FirmwareVerified)await editor.Load(editor.Snapshot==null?null:editor.Snapshot.Serial);
+  var admission=new Semaphore(1,1,"Local\\MacroPadStudioRead");
+  bool transferred=false;
+  if(!admission.WaitOne(0)){admission.Dispose();throw new IOException(L10n.T("Устройство занято"));}
+  try{
+   var known=editor.Snapshot;
+   var device=Backups.Device(known==null?null:known.Serial);
+   var verified=await Task.Run(()=>Backups.ReadConfirmed(device,known));
+   if(known!=null&&verified.Profile!=known.Profile)throw new IOException(L10n.T("Переключение профиля не подтверждено"));
+   DeviceEditor.Archive(device.Serial);
+   await FirmwareRgbProfile.Verify(device);
+   await StartSelected(device,verified,admission,null);
+   transferred=true;
+  }finally{if(!transferred){admission.Release();admission.Dispose();}}
+ }
+ // Brightness for the animation is already applied to every pixel by WaveRenderer.
+ // Keep the onboard per-key palette dark while the software scene starts.
+ internal static byte[] StandbyLight(byte[] current){
+  var command=current.ToArray();
+  command[2]=5;command[3]=0;command[6]=0;
+  return SettingsCodec.PrepareLight(command,current);
+ }
+ // The profile switch already holds the device gate and has just verified every
+ // area. Transfer that same gate to the animation only after startup succeeds.
+ internal async Task StartSelected(HidDevice device,DeviceSnapshot verified,Semaphore ownedGate,byte[] returnLight){
+  original=verified;
+  folder=Path.Combine(DeviceIdentity.DirectoryFor(verified.Serial,"SoftwareWave"),DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+  Backups.Save(original,folder);
+  File.WriteAllText(Path.Combine(folder,"state.txt"),"PREPARED");
+  var command=StandbyLight(verified.Light);
+  var expected=SettingsCodec.LightReadback(command);
+  Array.Copy(await Hid.ReadLightDefaults(device,5),8,expected,8,3);
+  custom=new DeviceSnapshot{Profile=verified.Profile,Serial=verified.Serial,Info=verified.Info,
+   Map=verified.Map,Macros=verified.Macros,Rgb=verified.Rgb,Light=expected};
+  devicePath=device.Path;
+  Exception startupError=null;
+  try{
+   NeedsRestore=true;
+   if(!verified.Light.SequenceEqual(expected))await DeviceEditor.WriteLightConfirmed(device,command,expected);
+   if(!verified.Info.SequenceEqual(await Hid.Query(device,5)))throw new IOException(L10n.T("Переключение профиля не подтверждено"));
+   writer=await Hid.OpenRgbFrames(device,custom);
+   // Confirm the first visible frame before returning control to the editor.
+   watch.Start();
+   var frame=WaveRenderer.FrameAtPhase(config,0);
+   await writer.Write(frame,wires,CancellationToken.None);
+   PublishFrame(frame,config,0);
+   // The profile's native colour is its return target. Going through it on
+   // entry would show a solid flash before each software scene.
+   if(returnLight!=null&&!returnLight.SequenceEqual(original.Light)){
+    File.WriteAllBytes(Path.Combine(folder,"return-light.bin"),returnLight);
+    original=new DeviceSnapshot{Serial=verified.Serial,Profile=verified.Profile,Info=verified.Info,
+     Map=verified.Map,Macros=verified.Macros,Rgb=verified.Rgb,Light=returnLight};
+   }
+   File.AppendAllText(Path.Combine(folder,"state.txt"),"\r\nRUNNING VERIFIED");
+   cancel=new CancellationTokenSource();
+   editor.Snapshot=custom;
+   gate=ownedGate;
+   loop=Task.Run((Func<Task>)RenderLoop);
+  }catch(Exception error){startupError=error;}
+  if(startupError!=null){
+   if(writer!=null){writer.Dispose();writer=null;}
+   watch.Stop();
+   if(NeedsRestore)await RestoreSaved();
+   System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(startupError).Throw();
+  }
+ }
+ void PublishFrame(byte[] frame,WaveConfig current,double phase){
+  Interlocked.Exchange(ref lastConfirmedFrame,Stopwatch.GetTimestamp());
+  lastFrame=ChromaFrame.FromAnimation(frame,current,phase);
+  displayedConfig=current;Frames++;firstFrame.TrySetResult(true);
+ }
  internal void NotifyDeviceRemoved(string path) {
   if(string.Equals(devicePath,path,StringComparison.OrdinalIgnoreCase) && devicePath!=null)deviceRemoved=true;
  }
@@ -82,7 +157,7 @@ public sealed class SoftwareWave {
   double phase=0, previousSeconds=0;
   int previousSpeed=config.Speed;
   try{
-   while(!cancel.IsCancellationRequested){
+   while(!cancel.IsCancellationRequested&&!draining){
     if(deviceRemoved)throw new ControllerUnavailableException();
     var tick=watch.Elapsed;
     var current=config;
@@ -91,11 +166,10 @@ public sealed class SoftwareWave {
     previousSpeed=current.Speed;
     byte[] frame=WaveRenderer.FrameAtPhase(current,phase);
     await writer.Write(frame,wires,cancel.Token);
-    Interlocked.Exchange(ref lastConfirmedFrame,Stopwatch.GetTimestamp());
-    lastFrame=frame;displayedConfig=current;Frames++;firstFrame.TrySetResult(true);
+    PublishFrame(frame,current,phase);
     int interval=current.Pattern==WavePattern.FourOrbitLights?45:80;
     int delay=Math.Max(1,interval-(int)(watch.Elapsed-tick).TotalMilliseconds);
-    await Task.Delay(delay,cancel.Token);
+    await Task.Delay(delay,frameWait.Token);
    }
   }catch(OperationCanceledException){}
   catch(Exception e){failure=e;File.AppendAllText(Path.Combine(folder,"state.txt"),"\r\nFRAME ERROR: "+e.Message);}
@@ -115,10 +189,34 @@ public sealed class SoftwareWave {
  if(original.Light[2]>0&&original.Light[2]<5&&original.Light[6]==0){var seed=original.Light.ToArray();seed[2]=1;seed[6]=1;seed[7]=0;await Hid.WriteLight(d,seed);await Task.Delay(80);}
  await Hid.WriteLight(d,original.Light);await Task.Delay(100);var restored=await ReadAfterFrames(d);foreach(var pair in original.Areas())if(!pair.Value.SequenceEqual(restored.Areas()[pair.Key]))throw new IOException(L10n.T("Не подтверждено восстановление ")+pair.Key+L10n.T("; копия: ")+folder);editor.Snapshot=restored;Backups.Save(restored,Path.Combine(folder,"restored"));File.AppendAllText(Path.Combine(folder,"state.txt"),"\r\nRESTORED VERIFIED: all regions match original");NeedsRestore=false;}
  public async Task RestorePending(){if(!NeedsRestore)return;if(cancel!=null){await Stop();return;}using(var pendingGate=new Semaphore(1,1,"Local\\MacroPadStudioRead")){if(!pendingGate.WaitOne(0))throw new IOException(L10n.T("Устройство занято"));try{await RestoreSaved();}finally{pendingGate.Release();}}}
- public async Task Stop(){
+ async Task RestoreForSwitch(byte[] nextNative){
+  var device=Backups.Device(original.Serial);
+  if(!await Task.Run(()=>Backups.MatchesWaveLighting(device,custom))){
+   await RestoreSaved();
+   return;
+  }
+  var target=nextNative==null?original.Light:SettingsCodec.LightReadback(SettingsCodec.PrepareLight(nextNative,custom.Light));
+  if(!target.SequenceEqual(custom.Light)){
+   if(target[2]>0&&target[2]<5&&target[6]==0){
+    var seed=target.ToArray();seed[2]=1;seed[6]=1;seed[7]=0;
+    await DeviceEditor.WriteLightConfirmed(device,seed,SettingsCodec.LightReadback(seed));
+   }
+   await DeviceEditor.WriteLightConfirmed(device,target,target);
+  }
+  if(!original.Info.SequenceEqual(await Hid.Query(device,5)))throw new IOException(L10n.T("Переключение профиля не подтверждено"));
+  editor.Snapshot=nextNative==null?original:new DeviceSnapshot{Serial=original.Serial,Profile=original.Profile,
+   Info=original.Info,Map=original.Map,Rgb=original.Rgb,Macros=original.Macros,Light=target};
+  NeedsRestore=false;
+  File.AppendAllText(Path.Combine(folder,"state.txt"),"\r\nRESTORED FOR PROFILE SWITCH: source bank, map and RGB checked; return light confirmed");
+ }
+ public Task Stop(){return Stop(false);}
+ internal async Task Stop(bool forSwitch,byte[] nextNative=null){
+  if(nextNative!=null){SettingsCodec.ValidateLight(nextNative);if(nextNative[2]!=0)throw new ArgumentException("Expected off mode","nextNative");}
   if(cancel==null){if(NeedsRestore)await RestorePending();return;}
   NeedsRestore=true;
-  cancel.Cancel();
+  draining=true;
+  frameWait.Cancel();
+  if(!forSwitch)cancel.Cancel();
   if(loop!=null){
    if(await Task.WhenAny(loop,Task.Delay(5000))!=loop)
     throw new TimeoutException(L10n.T("Windows ещё завершает предыдущий USB-запрос подсветки."));
@@ -126,10 +224,12 @@ public sealed class SoftwareWave {
   }
   if(writer!=null){writer.Dispose();writer=null;}
   watch.Stop();
-  await Task.Delay(300);
-  try{await RestoreSaved();}
+  try{
+   if(forSwitch&&failure==null&&!deviceRemoved)await RestoreForSwitch(nextNative);
+   else{await Task.Delay(300);await RestoreSaved();}
+  }
   catch(Exception e){if(ControllerConnection.IsDisconnected(e))File.AppendAllText(Path.Combine(folder,"state.txt"),"\r\nWAITING DEVICE: original lighting restore pending");throw;}
-  finally{if(gate!=null){gate.Release();gate.Dispose();gate=null;}cancel.Dispose();cancel=null;}
+  finally{if(gate!=null){gate.Release();gate.Dispose();gate=null;}cancel.Dispose();cancel=null;frameWait.Dispose();}
  }
 }
 }

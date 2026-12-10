@@ -18,8 +18,48 @@ public static class Backups {
  public static HidDevice Device(string expectedSerial=null){return SelectDevice(Hid.Enumerate(),expectedSerial);}
  public static HidDevice SelectDevice(IEnumerable<HidDevice> devices,string expectedSerial=null){var ds=devices.Where(x=>x.Target).ToArray();if(ds.Length==0)throw new ControllerUnavailableException();if(ds.Length>1)throw new IOException(L10n.T("Найдено несколько управляющих интерфейсов SDCX. Операция остановлена, чтобы не выбрать неверный."));if(expectedSerial!=null&&!DeviceIdentity.Matches(expectedSerial,ds[0].Serial))throw new IOException(L10n.T("Подключён другой пад. Перечитайте устройство перед изменениями."));return ds[0];}
  static async Task<byte[]> ReadArea(HidDevice d,string area,int size){byte[] b=new byte[size];for(int p=0;p<size;p+=56){var response=area=="map"?await Hid.ReadMapBlock(d,p):await Hid.ReadRegionBlock(d,area,p);Array.Copy(response,8,b,p,Math.Min(56,size-p));}return b;}
- public static async Task<DeviceSnapshot> Read(HidDevice d){var before=await Hid.Query(d,5);if(before[2]<14||(before[7]|before[8]<<8)!=0xd18a||before[15]!=6||before[16]>=6||before[17]!=1)throw new IOException(L10n.T("Неверные сведения устройства"));DeviceSnapshot result=null;for(int pass=0;pass<2;pass++){var light=await Hid.Query(d,10);if(light[2]!=11)throw new IOException(L10n.T("Неверная подсветка"));var snap=new DeviceSnapshot{Serial=d.Serial,Profile=before[16],Info=before,Map=await ReadArea(d,"map",112),Rgb=await ReadArea(d,"rgb",84),Light=light.Skip(5).Take(11).ToArray(),Macros=await ReadArea(d,"macros",4096)};if(result!=null)foreach(var pair in snap.Areas())if(!pair.Value.SequenceEqual(result.Areas()[pair.Key]))throw new IOException(L10n.T("Два чтения не совпали: ")+pair.Key);result=snap;}
-  var after=await Hid.Query(d,5);if(!before.SequenceEqual(after))throw new IOException(L10n.T("Состояние изменилось во время чтения"));return result;}
+ internal static async Task<byte[]> ReadLight(HidDevice device){
+  var response=await Hid.Query(device,10);
+  if(response[2]!=11)throw new IOException(L10n.T("Неверная подсветка"));
+  return response.Skip(5).Take(11).ToArray();
+ }
+ internal static async Task<bool> MatchesWaveLighting(HidDevice device,DeviceSnapshot expected){
+  // A handoff restores only the lighting. Fresh full configuration is required
+  // on entry to the destination bank and before all assignment/macro writes.
+  return expected.Info.SequenceEqual(await Hid.Query(device,5))&&
+   expected.Light.SequenceEqual(await ReadLight(device))&&
+   expected.Rgb.SequenceEqual(await ReadArea(device,"rgb",expected.Rgb.Length))&&
+   expected.Map.SequenceEqual(await ReadArea(device,"map",expected.Map.Length))&&
+   expected.Info.SequenceEqual(await Hid.Query(device,5));
+ }
+ static async Task<DeviceSnapshot> ReadPass(HidDevice device,byte[] info){
+  return new DeviceSnapshot{Serial=device.Serial,Profile=info[16],Info=info,
+   Light=await ReadLight(device),Map=await ReadArea(device,"map",112),
+   Rgb=await ReadArea(device,"rgb",84),Macros=await ReadArea(device,"macros",4096)};
+ }
+ public static Task<DeviceSnapshot> Read(HidDevice device){return ReadConfirmed(device,null);}
+ // A previous double-read is usable only if every area still matches a fresh read.
+ internal static async Task<DeviceSnapshot> ReadConfirmed(HidDevice device,DeviceSnapshot previous){
+  var info=await Hid.Query(device,5);
+  if(info[2]<14||(info[7]|info[8]<<8)!=0xd18a||info[15]!=6||info[16]>=6||info[17]!=1)
+   throw new IOException(L10n.T("Неверные сведения устройства"));
+  var live=await ReadPass(device,info);
+  if(previous==null||previous.Profile!=live.Profile||!DeviceIdentity.Matches(previous.Serial,device.Serial)){
+   var second=await ReadPass(device,info);
+   var secondAreas=second.Areas();
+   foreach(var pair in live.Areas())
+    if(!pair.Value.SequenceEqual(secondAreas[pair.Key]))throw new IOException(L10n.T("Два чтения не совпали: ")+pair.Key);
+  }else{
+   var known=previous.Areas();
+   foreach(var pair in live.Areas()){
+    if(pair.Key=="info"||pair.Value.SequenceEqual(known[pair.Key]))continue;
+    var again=pair.Key=="light"?await ReadLight(device):await ReadArea(device,pair.Key,pair.Value.Length);
+    if(!pair.Value.SequenceEqual(again))throw new IOException(L10n.T("Два чтения не совпали: ")+pair.Key);
+   }
+  }
+  if(!info.SequenceEqual(await Hid.Query(device,5)))throw new IOException(L10n.T("Состояние изменилось во время чтения"));
+  return live;
+ }
  public static void Save(DeviceSnapshot s,string folder){if(string.IsNullOrWhiteSpace(s.Serial))throw new IOException(L10n.T("Копия без идентификатора устройства"));Directory.CreateDirectory(folder);s.Folder=folder;var hashes=new Dictionary<string,string>();var sizes=new Dictionary<string,int>();foreach(var pair in s.Areas()){File.WriteAllBytes(Path.Combine(folder,pair.Key+".bin"),pair.Value);hashes[pair.Key]=DeviceSnapshot.Sha(pair.Value);sizes[pair.Key]=pair.Value.Length;}
   File.WriteAllText(Path.Combine(folder,"manifest.json"),new JavaScriptSerializer().Serialize(new{Format=1,Serial=s.Serial,Vid="0817",Pid="D18A",Profile=s.Profile,Layer=0,CreatedUtc=DateTime.UtcNow.ToString("o"),VerifiedDoubleRead=true,Hashes=hashes,Sizes=sizes,Excluded="URL/OEM read timed out on this firmware; auto-sleep not present in 14-byte info. These writes are disabled.",FullFirmwareImage=false}));
   foreach(var pair in s.Areas())if(!pair.Value.SequenceEqual(File.ReadAllBytes(Path.Combine(folder,pair.Key+".bin"))))throw new IOException(L10n.T("Проверка сохранённого файла не прошла"));}

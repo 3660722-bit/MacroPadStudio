@@ -39,6 +39,7 @@ sealed partial class StudioForm {
   presetName.Tag="neon-value";
   presetName.Margin=new Padding(3,0,0,8);
   stack.Controls.Add(presetName);
+  stack.Controls.Add(Btn(L10n.T("Горячие клавиши схем…"),delegate{OpenLightingShortcuts();}));
   var customColors=new LinkLabel{Text=L10n.T("Цвета отдельных клавиш"),AutoSize=true,LinkColor=StudioNeon.SoftAccent,ActiveLinkColor=StudioTheme.Accent,LinkBehavior=LinkBehavior.HoverUnderline,Margin=new Padding(3,0,0,17)};
   customColors.LinkClicked+=delegate{if(editor.Snapshot!=null&&topology!=null)lightMode.SelectedIndex=5;};
   stack.Controls.Add(customColors);
@@ -52,30 +53,45 @@ sealed partial class StudioForm {
   colorButton=WideButton(L10n.T("Изменить цвет…"),delegate{var cfg=WaveInEditor();if(cfg!=null&&cfg.Palette!=null){EditEffectPalette();return;}using(var picker=new ColorDialog{Color=color,FullOpen=true})if(picker.ShowDialog(this)==DialogResult.OK){color=picker.Color;colorDirty=true;bool wasLoading=loading;loading=true;single.Checked=true;loading=wasLoading;StageLight();}});colorButton.Margin=new Padding(2,6,0,9);stack.Controls.Add(colorButton);lightColor=TextLabel(L10n.T("Все изменения пока только на экране."),300);stack.Controls.Add(lightColor);
   AddWaveControls(stack);
   lightMode.SelectedIndexChanged+=delegate{if(loading)return;StageLight();};brightnessLevels.SelectedIndexChanged+=delegate{if(!loading&&brightnessLevels.SelectedIndex>=0){brightness.Value=brightnessLevels.SelectedIndex;StageLight();}};speedLevels.SelectedIndexChanged+=delegate{if(!loading&&speedLevels.SelectedIndex>=0){speed.Value=speedLevels.SelectedIndex;StageLight();}};single.CheckedChanged+=delegate{StageLight();};
-  var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(12,8,12,0),Margin=Padding.Empty};AlignInspectorColumn(footer);lightingSaveSummary=TextLabel(L10n.T("Читаю параметры…"),300);footer.Controls.Add(lightingSaveSummary);saveLighting=WideButton(L10n.T("Применить к паду"),async delegate{if(editor.Snapshot==null||drafts.Light==null&&drafts.Rgb.Count==0)return;if(lightMode.SelectedIndex==6&&drafts.Wave!=null){await Run(async()=>{await StartWave();},L10n.T("Запускаю программную волну…"),keepPagePainted:true);return;}var light=(drafts.Light??editor.Snapshot.Light).ToArray();var colors=drafts.Rgb.ToDictionary(p=>int.Parse(p.Key),p=>p.Value.ToArray());await Run(async()=>{await editor.ApplyLighting(light,colors);RememberProfileLighting(drafts);drafts.ActiveNativePreset=drafts.LightingName;drafts.LastWave=null;drafts.Light=null;drafts.Rgb.Clear();drafts.LightingUndo=null;drafts.PresetBaseRgb=null;drafts.Save();SyncLightFromDraft();},L10n.T("Применяю подсветку с резервной копией и проверкой…"),keepPagePainted:true);});saveLighting.Tag="primary";footer.Controls.Add(saveLighting);footer.Controls.Add(stopWave);var secondary=new TableLayoutPanel{Width=292,Height=40,ColumnCount=2,RowCount=1,Margin=Padding.Empty};secondary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));secondary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));undoLighting=Btn(L10n.T("Отменить шаг"),delegate{LightingDrafts.Undo(drafts);drafts.Save();SyncLightFromDraft();});secondary.Controls.Add(undoLighting,0,0);var resetLighting=Btn(L10n.T("Как в паде"),delegate{LightingDrafts.Remember(drafts);drafts.Wave=null;drafts.Light=null;drafts.Rgb.Clear();drafts.PresetBaseRgb=null;drafts.LightingName=null;drafts.Save();SyncLightFromDraft();});secondary.Controls.Add(resetLighting,1,0);undoLighting.Dock=resetLighting.Dock=DockStyle.Fill;undoLighting.Margin=new Padding(0,0,4,0);resetLighting.Margin=new Padding(4,0,0,0);footer.Controls.Add(secondary);footer.Paint+=delegate(object sender,PaintEventArgs e){using(var pen=new Pen(StudioTheme.Card))e.Graphics.DrawLine(pen,12,0,footer.ClientSize.Width-16,0);};inspector.Controls.Add(footer,0,1);
+  var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(12,8,12,0),Margin=Padding.Empty};AlignInspectorColumn(footer);lightingSaveSummary=TextLabel(L10n.T("Читаю параметры…"),300);footer.Controls.Add(lightingSaveSummary);saveLighting=WideButton(L10n.T("Применить к паду"),async delegate{if(editor.Snapshot==null||drafts.Light==null&&drafts.Rgb.Count==0)return;if(lightMode.SelectedIndex==6&&drafts.Wave!=null){await Run(async()=>{await StartWave();},L10n.T("Запускаю программную волну…"),keepPagePainted:true);return;}var light=(drafts.Light??editor.Snapshot.Light).ToArray();var colors=drafts.Rgb.ToDictionary(p=>int.Parse(p.Key),p=>p.Value.ToArray());await Run(async()=>{await editor.ApplyLighting(light,colors);RememberProfileLighting(drafts);SyncWebsiteInput();drafts.ActiveNativePreset=drafts.LightingName;drafts.LastWave=null;drafts.Light=null;drafts.Rgb.Clear();drafts.LightingUndo=null;drafts.PresetBaseRgb=null;drafts.Save();SyncLightFromDraft();},L10n.T("Применяю подсветку с резервной копией и проверкой…"),keepPagePainted:true);});saveLighting.Tag="primary";footer.Controls.Add(saveLighting);footer.Controls.Add(stopWave);var secondary=new TableLayoutPanel{Width=292,Height=40,ColumnCount=2,RowCount=1,Margin=Padding.Empty};secondary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));secondary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));undoLighting=Btn(L10n.T("Отменить шаг"),delegate{LightingDrafts.Undo(drafts);drafts.Save();SyncLightFromDraft();});secondary.Controls.Add(undoLighting,0,0);var resetLighting=Btn(L10n.T("Как в паде"),delegate{LightingDrafts.Remember(drafts);drafts.Wave=null;drafts.Light=null;drafts.Rgb.Clear();drafts.PresetBaseRgb=null;drafts.LightingName=null;drafts.Save();SyncLightFromDraft();});secondary.Controls.Add(resetLighting,1,0);undoLighting.Dock=resetLighting.Dock=DockStyle.Fill;undoLighting.Margin=new Padding(0,0,4,0);resetLighting.Margin=new Padding(4,0,0,0);footer.Controls.Add(secondary);footer.Paint+=delegate(object sender,PaintEventArgs e){using(var pen=new Pen(StudioTheme.Card))e.Graphics.DrawLine(pen,12,0,footer.ClientSize.Width-16,0);};inspector.Controls.Add(footer,0,1);
  }
  Button WideButton(string text,EventHandler click){var b=Btn(text,click);b.AutoSize=false;b.Width=292;b.Height=40;b.Margin=new Padding(0,0,0,8);return b;}
 
- async Task ApplyPreset(LightingPreset preset){
-  if(editor.Snapshot==null||drafts==null||busy||waitingForController)return;
+ async Task ApplyPreset(LightingPreset preset,bool currentProfileOnly=false){
+  if(busy)return;
+  if(editor.Snapshot==null||waitingForController){
+   if(!currentProfileOnly)SelectOfflineScene(preset,quickPresets.PreviewSpeed);
+   return;
+  }
+  if(drafts==null)return;
   if(preset.Mode==5&&topology==null){StudioDialogs.Show(this,L10n.T("Для этого пресета нужна проверенная карта клавиш."));return;}
+  bool turnOff=!preset.SoftwareWave&&preset.Mode==0;
   bool reuse=preset.SoftwareWave&&softwareWave!=null&&softwareWave.Running&&softwareWave.Failure==null;
-  await Run(async()=>{
+  int? requestedSpeed=quickPresets.PreviewSpeed;
+  await Run(()=>ApplyConnectedPreset(preset,requestedSpeed,reuse),
+   L10n.T("Включаю «")+L10n.Caption(preset.Name)+L10n.T("»…"),reuse||turnOff,keepPagePainted:true);
+  if(waitingForController){if(!currentProfileOnly)SelectOfflineScene(preset,requestedSpeed);}
+  else RefreshChromaStatus();
+ }
+ async Task ApplyConnectedPreset(LightingPreset preset,int? requestedSpeed,bool reuse){
    if(preset.SoftwareWave){
     var config=preset.SavedWave.Copy();
     config.SourcePreset=preset.Name;
-    if(quickPresets.PreviewSpeed.HasValue)config.Speed=quickPresets.PreviewSpeed.Value;
+    if(requestedSpeed.HasValue)config.Speed=requestedSpeed.Value;
     if(reuse)await softwareWave.UpdateConfigVerified(config);
     else await ResumeVerifiedWave(config);
     drafts.LastWave=config;
    }else{
     var light=preset.Light(editor.Snapshot.Light);
+    if(preset.Mode==0&&softwareWave!=null)await StopWave(true,light);
     var colors=new Dictionary<int,byte[]>();
     if(preset.Mode==5)for(int i=0;i<16;i++){
      var c=preset.KeyColor(i);
      colors.Add(PhysicalWire(i),new[]{c.R,c.G,c.B});
     }
-    await editor.ApplyLighting(light,colors);RememberProfileLighting(drafts);
+    if(preset.Mode!=0||!editor.Snapshot.Light.SequenceEqual(SettingsCodec.LightReadback(light)))
+     await editor.ApplyLighting(light,colors);
+    RememberProfileLighting(drafts);
     drafts.LastWave=null;
     drafts.ActiveNativePreset=preset.Name;
    }
@@ -86,8 +102,11 @@ sealed partial class StudioForm {
    drafts.LightingUndo=null;
    drafts.PresetBaseRgb=null;
    drafts.Save();
+   SyncWebsiteInput();
+   displayedNative=null;
+   displayedWave=null;
+   RememberSharedChoice(preset.Name,preset.SavedWave==null?null:(int?)drafts.LastWave.Speed,false,null);
    SyncLightFromDraft();
-  },L10n.T("Включаю «")+L10n.Caption(preset.Name)+L10n.T("»…"),reuse,keepPagePainted:true);
  }
  void SyncLightFromDraft(){
   if(editor.Snapshot==null)return;
@@ -199,6 +218,6 @@ sealed partial class StudioForm {
   quickPresets.SetActive(live,editor.Snapshot,drafts.ActiveNativePreset,topology==null?null:(Func<int,int>)PhysicalWire,
    running==null?null:(Func<byte[]>)(()=>running.LastFrame));
  }
- void RenderLighting(){if(waitingForController||restoringLightingView)return;if(editor.Snapshot==null||device==null||!device.Visible||drafts==null)return;bool previewing=showDraftLights!=null&&showDraftLights.Checked;byte[] light=previewing&&drafts.Light!=null?drafts.Light:editor.Snapshot.Light;byte[] rgb=editor.Snapshot.Rgb;if(previewing&&drafts.Rgb.Count>0){rgb=rgb.ToArray();foreach(var p in drafts.Rgb){int i;if(int.TryParse(p.Key,out i)&&i>=0&&i<28&&p.Value.Length==3)Array.Copy(p.Value,0,rgb,i*3,3);}}double seconds=(DateTime.UtcNow-lightingEpoch).TotalSeconds;for(int i=0;i<16;i++){Color c=WaveColorAt(i,seconds);if(c.IsEmpty)c=LightingPreview.At(light,rgb,PhysicalWire(i),seconds);device.Elements[i].Lighting=c;device.Elements[i].Invalidate();}device.Invalidate();string label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("В ПАДЕ"))+" · "+lightMode.Items[light[2]]+" · "+(light[3]*25)+L10n.T("%\r\nЦвет эффекта · анимация выполняется на паде");if(light[2]==5)label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("В ПАДЕ"))+L10n.T(" · Индивидуальные цвета · ")+(light[3]*25)+L10n.T("%\r\nЦвет клавиши можно изменить на вкладке «Подсветка».");if(light[2]>0&&light[2]<5&&light[6]==0)label+=L10n.T(" · палитра не считывается");if((previewing&&drafts.Wave!=null)||(!previewing&&softwareWave!=null))label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("НА ПАДЕ"))+" · "+L10n.Caption((previewing?drafts.Wave:softwareWave.Config).Name)+L10n.T(" · программа\r\n")+L10n.Caption(WavePatterns.Descriptions[(int)(previewing?drafts.Wave:softwareWave.Config).Pattern]);if(lightingCanvasState!=null)lightingCanvasState.Text=label;}
+ void RenderLighting(){if(busy||waitingForController||restoringLightingView)return;if(editor.Snapshot==null||device==null||!device.Visible||drafts==null)return;bool previewing=showDraftLights!=null&&showDraftLights.Checked;byte[] light=previewing&&drafts.Light!=null?drafts.Light:editor.Snapshot.Light;byte[] rgb=editor.Snapshot.Rgb;if(previewing&&drafts.Rgb.Count>0){rgb=rgb.ToArray();foreach(var p in drafts.Rgb){int i;if(int.TryParse(p.Key,out i)&&i>=0&&i<28&&p.Value.Length==3)Array.Copy(p.Value,0,rgb,i*3,3);}}double seconds=(DateTime.UtcNow-lightingEpoch).TotalSeconds;for(int i=0;i<16;i++){Color c=WaveColorAt(i,seconds);if(c.IsEmpty)c=LightingPreview.At(light,rgb,PhysicalWire(i),seconds);device.Elements[i].Lighting=c;device.Elements[i].Invalidate();}device.Invalidate();string label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("В ПАДЕ"))+" · "+lightMode.Items[light[2]]+" · "+(light[3]*25)+L10n.T("%\r\nЦвет эффекта · анимация выполняется на паде");if(light[2]==5)label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("В ПАДЕ"))+L10n.T(" · Индивидуальные цвета · ")+(light[3]*25)+L10n.T("%\r\nЦвет клавиши можно изменить на вкладке «Подсветка».");if(light[2]>0&&light[2]<5&&light[6]==0)label+=L10n.T(" · палитра не считывается");if((previewing&&drafts.Wave!=null)||(!previewing&&softwareWave!=null))label=(previewing?L10n.T("ПРЕДПРОСМОТР"):L10n.T("НА ПАДЕ"))+" · "+L10n.Caption((previewing?drafts.Wave:softwareWave.Config).Name)+L10n.T(" · программа\r\n")+L10n.Caption(WavePatterns.Descriptions[(int)(previewing?drafts.Wave:softwareWave.Config).Pattern]);if(lightingCanvasState!=null)lightingCanvasState.Text=label;}
 }
 }

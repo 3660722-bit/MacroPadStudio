@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace MacroPadStudio {
 sealed partial class StudioForm {
  SoftwareWave recoveryWave;
- bool waitingForController, restoringLightingView;
+ bool waitingForController, restoringLightingView,checkNativeConnection;
  System.Windows.Forms.Timer reconnectTimer;
  IntPtr connectionNotification,displayNotification;
  static readonly Guid SessionDisplayStatus=new Guid("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
@@ -32,6 +32,7 @@ sealed partial class StudioForm {
 
  protected override void OnHandleCreated(EventArgs e) {
   base.OnHandleCreated(e);
+  BindKeyboardScenes();
   var filter=new InterfaceFilter{
    Size=Marshal.SizeOf(typeof(InterfaceFilter)), DeviceType=5,
    ClassGuid=new Guid("4d1e55b2-f16f-11cf-88cb-001111000030")
@@ -53,11 +54,12 @@ sealed partial class StudioForm {
   const int DeviceChange=0x219, RemovalComplete=0x8004, InterfaceType=5, NameOffset=28;
   if(message.Msg!=DeviceChange || message.WParam.ToInt64()!=RemovalComplete || message.LParam==IntPtr.Zero)return;
   var wave=softwareWave;
-  if(wave==null)return;
   int size=Marshal.ReadInt32(message.LParam);
   if(size<NameOffset+2 || size>8192 || Marshal.ReadInt32(message.LParam,4)!=InterfaceType)return;
   var path=Marshal.PtrToStringUni(IntPtr.Add(message.LParam,NameOffset),(size-NameOffset)/2).TrimEnd('\0');
-  wave.NotifyDeviceRemoved(path);
+  if(wave!=null)wave.NotifyDeviceRemoved(path);
+  else if(path.IndexOf("vid_0817&pid_d18a",StringComparison.OrdinalIgnoreCase)>=0)
+   checkNativeConnection=true;
  }
 
  void ObserveDisplayPower(Message message){
@@ -91,6 +93,11 @@ sealed partial class StudioForm {
  void StartConnectionMonitor() {
   reconnectTimer=new System.Windows.Forms.Timer{Interval=1500};
   reconnectTimer.Tick+=async delegate {
+   if(checkNativeConnection&&!waitingForController&&!busy&&!exit&&editor.Snapshot!=null){
+    checkNativeConnection=false;
+    try{Backups.Device(editor.Snapshot.Serial);}
+    catch(Exception error){if(ControllerConnection.IsDisconnected(error))WaitForController(error);else Log(error.Message);}
+   }
    if(!waitingForController || busy || exit || OwnedForms.Any(f=>f.Visible))return;
    busy=true;
    try {
@@ -105,8 +112,7 @@ sealed partial class StudioForm {
     else{waitingForController=false;status.Text=L10n.T("Восстановление остановлено: ")+e.Message;Error(e);}
    } finally {
     busy=false;
-    tabs.Enabled=!waitingForController&&editor.Snapshot!=null;
-    profile.Enabled=tabs.Enabled;
+    UpdateControllerPageAccess();
     if(waitingForController)ShowDisconnectedStatus();
    }
   };
@@ -117,6 +123,13 @@ sealed partial class StudioForm {
   try {
    await editor.Load();
    if(editor.FirmwareVerified){
+    var requested=lightingPreferences.Pending?StoredPreset():null;
+    if(lightingPreferences.CanApply(requested,editor.Snapshot.Serial,editor.FirmwareVerified,topology!=null)){
+     waitingForController=false;
+     RefreshAll();
+     await ApplyConnectedPreset(requested,lightingPreferences.Speed,false);
+     return;
+    }
     var selected=ProfileLightingFor(editor.Snapshot.Profile);
     await RestoreProfileLighting(selected);
     if(selected.LastWave!=null)await ResumeVerifiedWave(selected.LastWave);
@@ -144,16 +157,26 @@ sealed partial class StudioForm {
   await ResumeVerifiedWave(drafts.LastWave);
   SyncLightFromDraft();
  }
+ void UpdateControllerPageAccess(){
+  bool connected=!waitingForController&&editor.Snapshot!=null;
+  tabs.Enabled=true;
+  profile.Enabled=connected;
+  tabs.TabPages[0].Enabled=connected;
+  tabs.TabPages[2].Enabled=connected;
+  lightingInspector.Enabled=connected;
+  if(!connected&&(tabs.SelectedIndex==0||tabs.SelectedIndex==2))tabs.SelectedIndex=3;
+ }
  void ShowDisconnectedStatus() {
   UpdateAutoProfileButton();
   status.Text=L10n.T("Контроллер отключён · ожидаю подключения…");
   string effect=drafts==null||drafts.LastWave==null?L10n.T("Ожидаю подключения контроллера"):drafts.LastWave.Name+L10n.T(" · ждёт подключения");
   if(lightReadSummary!=null)lightReadSummary.Text=L10n.T("НЕТ СВЯЗИ\r\n")+effect;
-  if(quickPresets!=null)quickPresets.ClearActive();
+  if(quickPresets!=null)ShowOfflineScene();
   if(lightingCanvasState!=null)lightingCanvasState.Text=effect;
  }
  void WaitForController(Exception e) {
   waitingForController=true;
+  offlineLighting=true;
   StopWebsiteInput();
   ShowDisconnectedStatus();
   Log("WAITING DEVICE: "+e.Message);

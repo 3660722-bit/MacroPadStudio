@@ -14,10 +14,10 @@ sealed partial class StudioForm {
  void SyncWaveUi(){var cfg=drafts.Wave??(drafts.Light==null&&softwareWave!=null?softwareWave.Config:null);if(cfg==null)return;bool previous=loading;loading=true;lightMode.SelectedIndex=6;wavePattern.SelectedIndex=(int)cfg.Pattern;brightness.Value=cfg.Brightness;speed.Value=cfg.Speed;single.Checked=true;color=cfg.Color;colorDirty=false;loading=previous;}
  async Task StartSoftwareWave(WaveConfig cfg) {
   softwareWave=new SoftwareWave(editor,cfg,Enumerable.Range(0,16).Select(PhysicalWire).ToArray());
-  try {await softwareWave.Start();} catch {softwareWave=null;throw;}
+  try {await softwareWave.Start();} catch {if(softwareWave.NeedsRestore)recoveryWave=softwareWave;softwareWave=null;throw;}
  }
  async Task StartWave(){var cfg=WaveInEditor().Copy();await ResumeVerifiedWave(cfg);drafts.LastWave=cfg.Copy();drafts.Wave=null;drafts.Light=null;drafts.LightingUndo=null;drafts.PresetBaseRgb=null;drafts.Save();SyncLightFromDraft();}
- async Task StopWave(){if(softwareWave==null)return;var previous=softwareWave;try{await previous.Stop();}catch(Exception e){if(ControllerConnection.IsDisconnected(e)&&previous.NeedsRestore)recoveryWave=previous;throw;}finally{softwareWave=null;}if(previous.Failure!=null)Log(L10n.T("Подсветка остановлена, исходные настройки проверены: ")+previous.Failure.Message);}
+ async Task StopWave(bool forSwitch=false,byte[] nextNative=null){if(softwareWave==null)return;var previous=softwareWave;try{await previous.Stop(forSwitch,nextNative);}catch{if(previous.NeedsRestore)recoveryWave=previous;throw;}finally{softwareWave=null;}if(previous.Failure!=null)Log(L10n.T("Подсветка остановлена, исходные настройки проверены: ")+previous.Failure.Message);}
  void UpdateWaveControls(WaveConfig config){
   stopWave.Visible=softwareWave!=null;
   bool waveChosen=config!=null;

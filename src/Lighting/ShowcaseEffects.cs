@@ -52,7 +52,7 @@ static class ShowcaseEffects {
     int shape=(int)shapeProgress,bit=row*4+col;
     double fade=Smooth((shapeProgress-shape-.62)/.38);
     return .05+.95*(Glyph(Shapes[shape],bit,16)*(1-fade)+Glyph(Shapes[(shape+1)%Shapes.Length],bit,16)*fade);
-   default:throw new InvalidOperationException("Неизвестный рисунок эффекта");
+   default:throw new InvalidOperationException(L10n.T("Неизвестный рисунок эффекта"));
   }
  }
 
@@ -68,7 +68,7 @@ static class ShowcaseEffects {
    case WavePattern.TeslaArc:return 1.5+.5*Math.Sin(phase*1.4-row*.65);
    case WavePattern.CityWindows:return row==0?.25:((row*4+col)*7)%3;
    case WavePattern.PixelShapes:return phase*.27;
-   default:throw new InvalidOperationException("Неизвестный рисунок эффекта");
+   default:throw new InvalidOperationException(L10n.T("Неизвестный рисунок эффекта"));
   }
  }
 
